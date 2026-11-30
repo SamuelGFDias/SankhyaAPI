@@ -274,3 +274,28 @@ WHERE fk.referenced_object_id = OBJECT_ID('TGFCTT')
                   AND ic.column_id = fkc.parent_column_id AND ic.key_ordinal = 1)
 ORDER BY LINHAS DESC
 ```
+
+## 11. Componentes de BI e dashboards (homologação, 2026-11-30)
+
+Verificado criando e lendo registros de teste na homologação (`TESTE BI - CRIACAO DIRETA`, NUGDG 514; dashboard NUDSB 221), com os registros de teste removidos depois, exceto 514 e 221, que ficaram para revisão.
+
+| Fato | Fonte |
+|---|---|
+| Entidades do CRUD: `Gadget` = `TSIGDG` (componente), `Dashboard` = `TSIDSB` (tela), `DashboardGadget` = `TSIDSG` (ligação N:N, chave composta manual). Confirmadas por `loadRecords` | H |
+| `TSIGDG.NUGDG` e `TSIDSB.NUDSB` são auto-numerados (`TDDTAB.TIPONUMERACAO = 'A'`). `TSIDSG` é manual (`'M'`) | H |
+| **`CONFIG` do componente não grava pelo `CRUDServiceProvider.saveRecord`**, nem na inserção nem no update: `status="0"` com mensagem vazia, mesmo com `<gadget/>` ou texto simples. `TITULO`, `CATEGORIA`, `ATIVO` e `DESCRICAO` gravam normalmente | H |
+| **Criação de componente com `CONFIG` funciona por `DatasetSP.save`** (JSON): `POST /mge/service.sbr?serviceName=DatasetSP.save&application=GadgetBuilder&outputType=json&resourceID=br.com.sankhya.core.cfg.GadgetBuilder`, corpo `{"serviceName":"DatasetSP.save","requestBody":{"dataSetID":"001","entityName":"Gadget","standAlone":false,"fields":[...],"records":[{"values":{...}}],"crudListener":"br.com.sankhya.modelcore.crudlisteners.GadgetCRUDListener",...}}`. Create: `records` sem `pk`. Update: `records` com `pk` (ex.: `{"NUGDG":"513"}`). Em `values`, a chave é a **posição** do campo em `fields` (0 = NUGDG, 2 = TITULO, 4 = CONFIG, 5 = CATEGORIA, 6 = ATIVO). Resposta: `status:"1"` e `responseBody.result` com a linha, `CONFIG` em base64 | H |
+| Create de componente pelo `DatasetSP.save` gravou `CONFIG` de 553 caracteres (NUGDG 514), e o componente renderiza na tela de lançador (grade com dados do `SELECT`) | H (banco e tela) |
+| **Dashboard com `LAYOUT` pelo `saveRecord` funciona** (`TSIDSB`, NUDSB 221) e o Sankhya cria a ligação em `TSIDSG` sozinho: o `layout` com `<gadget id="514"/>` gera a linha (221, 514). Um insert manual em `TSIDSG` falha com chave duplicada | H |
+| `LAYOUT` de dashboard: `<layout>` → `<container orientacao="V|H" tamanhoRelativo>` → `<gadget id="N"/>` | H (367 componentes e 202 dashboards lidos) |
+| Estrutura do `CONFIG`: `<gadget refresh-time>` → `<prompt-parameters>` (`<parameter id metadata>`) → `<level>` → `<grid>` ou `<chart type="column|pizza|line|bar|gauge">`. Fonte: `<expression type="sql" data-source="MGEDS">` com `<metadata>` de `<field name type label mask useFooter visible>` (tipos S, I, D, F, T, C, H). Ações: `<on-click-launcher resource-id>`, `<refresh-details ui-list>`, `<on-click navigate-to>` | H (contagem por tag e atributo em todos os 367) |
+| `resource-id` de lançador de dashboard segue `br.com.sankhya.menu.adicional.nuDsb.<NUDSB>` (ex.: `…nuDsb.25`, `…nuDsb.221`) | H |
+| **Lançador** (`TSIMNU` não existe nesta base; tabela de gravação não identificada): criado pela tela com `ConfiguracaoMenuSP.incluirAlterarItemMenu` (`item.nuControlePai`, `descricao`, `itemTipo:"L"`, `params:{tipoLancador:"DB", atributo:"221"}`). A árvore vem de `ConfiguracaoMenuSP.montarMenu`, e a consulta por dashboard é `ConfiguracaoMenuSP.getLocalizacaoLancador`. Capturado pela tela, não confirmado no banco | H (serviços) / não verificado (tabela) |
+| **`executeQuery` perde acentos em `CONFIG`** (aparece `T?cnico`). Para ler XML com rótulos acentuados, use o `DatasetSP`, que devolve base64 | H |
+| Preview de componente (`…dashboard.preview_<NUGDG>`) renderiza só o componente; a tela com todos os componentes é a do lançador do dashboard (`…menu.adicional.nuDsb.<NUDSB>`) | H (tela) |
+| **Data em SQL `'YYYY-MM-DD'` é ambígua nesta base**: `DTNEG >= '2024-07-01'` foi lido como 7 de janeiro (494 linhas em vez de ~30 mil) e `'2024-06-30'` deu "valor fora do intervalo"; `CONVERT(DATETIME, '2024-06-30', 23)` também falhou. `'YYYYMMDD'` funciona sempre | H (2026-11-30) |
+| O listener do designer (`GadgetCRUDListener`) grava `TSIGDG.TITULO` em maiúsculas | H (2026-11-30) |
+| Resource `br.com.sankhya.menu.adicional.nuDsb.<N>` só existe com lançador (sem ele: `CORE_E02875`). `/mge/Dashboard.html5?nuDsb=<N>` abre o dashboard sem lançador | H (tela, 2026-11-30) |
+| `ConfiguracaoMenuSP.getLocalizacaoLancador` devolve `nuControle`, `descricao`, `path` e `resourceID` de cada lançador do dashboard; a pasta "BI Móvel" é `nuControle` 4455 no `montarMenu` | H (2026-11-30) |
+| Período em gadget: um parâmetro `datePeriod`, referenciado como `:NOME.INI`/`:NOME.FIN`; com `required="false"` e `IS NULL OR`, o gadget abre sem pedir parâmetros. Parâmetro obrigatório sem valor abre o painel "Informe os parâmetros obrigatórios" | H (print, 2026-11-30) |
+| Título da grade aceita `<span style='color: …'>`, parâmetros (`:NOME.INI`) e variáveis locais (`$ID` de `<local-vars>`) | H (print, 2026-11-30) |
