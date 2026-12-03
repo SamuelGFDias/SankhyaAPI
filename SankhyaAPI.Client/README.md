@@ -34,7 +34,7 @@ Biblioteca .NET para integração com o ERP Sankhya: CRUD de entidades, consulta
 ## Instalação
 
 ```bash
-dotnet add package SankhyaAPI.Client --version 6.2.0
+dotnet add package SankhyaAPI.Client --version 6.2.1
 ```
 
 O pacote tem como alvo `net8.0` e `net10.0`.
@@ -654,14 +654,14 @@ O pacote traz uma **skill** que ensina um agente de IA (Claude Code, Codex, Curs
 Ela vem em `skills/sankhyaapi-client/` dentro do pacote. Depois do `dotnet restore`, copie para a pasta de skills do seu projeto:
 
 ```bash
-# Linux/macOS (troque 6.2.0 pela versão instalada)
+# Linux/macOS (troque 6.2.1 pela versão instalada)
 mkdir -p .claude/skills
-cp -r ~/.nuget/packages/sankhyaapi.client/6.2.0/skills/sankhyaapi-client .claude/skills/
+cp -r ~/.nuget/packages/sankhyaapi.client/6.2.1/skills/sankhyaapi-client .claude/skills/
 ```
 
 ```powershell
 # Windows
-Copy-Item -Recurse "$env:USERPROFILE\.nuget\packages\sankhyaapi.client\6.2.0\skills\sankhyaapi-client" ".claude\skills\"
+Copy-Item -Recurse "$env:USERPROFILE\.nuget\packages\sankhyaapi.client\6.2.1\skills\sankhyaapi-client" ".claude\skills\"
 ```
 
 Para usar em todos os projetos, copie para `~/.claude/skills/`. Peça ao agente coisas como "configura o SankhyaAPI.Client neste projeto", "mapeia a tabela TGFPAR", "migra do 5.2 para o 6.0" ou "trata os erros do Sankhya na API". Ao atualizar o pacote, copie a skill de novo: ela acompanha a versão.

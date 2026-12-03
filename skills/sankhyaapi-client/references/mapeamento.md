@@ -49,9 +49,40 @@ Registre com `AddEntity<OrdemServico, OrdemServicoMap>()` (DI) ou `SankhyaMaps.R
 
 **Chave em tipo de valor não anulável**: a chave auto-numerada com valor `default` (0) conta como não informada. Campos não chave de tipo de valor vão sempre no insert; para não enviar, use tipo anulável (`int?`).
 
+## Chave composta e tabela customizada (`AD_`)
+
+```csharp
+public sealed class ItemNotaMap : SankhyaEntityMap<ItemNota>
+{
+    public ItemNotaMap()
+    {
+        Entity("ItemNota");                        // TGFITE
+        Key(x => x.NuNota, "NUNOTA");              // ordem das Key(...) = ordem em GetAsync([nunota, sequencia])
+        Key(x => x.Sequencia, "SEQUENCIA");
+        Property(x => x.CodProd, "CODPROD");
+        Property(x => x.Quantidade, "QTDNEG");
+    }
+}
+
+public sealed class ContratoMap : SankhyaEntityMap<Contrato>
+{
+    public ContratoMap()
+    {
+        Entity("AD_CONTRATOS");                    // confira o NOMEINSTANCIA na TDDINS: nem sempre é o nome da tabela
+        Key(x => x.Id, "ID").AutoNumbered();       // confira no dicionário se o servidor numera a chave
+        Property(x => x.Valor, "AD_VALOR");
+    }
+}
+```
+
+Nomes de instância comuns: `Parceiro` (TGFPAR), `Produto` (TGFPRO), `CabecalhoNota` (TGFCAB), `ItemNota` (TGFITE). Para os outros, consulte a `TDDINS` ([`setup.md`](setup.md#5-próximo-passo)).
+
 ## Mapa por atributos (compatível com a 5.x)
 
 ```csharp
+using System.Xml.Serialization;      // XmlElement
+using SankhyaAPI.Client.Mapping;     // SankhyaEntity, Key, SankhyaPresentation, NullableState<T>
+
 [SankhyaEntity("Produto")]
 public class Produto
 {
@@ -61,7 +92,7 @@ public class Produto
 }
 ```
 
-Use `NullableState<T>` quando quiser update parcial pelo estado do campo ([`operacoes.md`](operacoes.md)). Propriedades sem atributo não vão no envelope.
+Use `NullableState<T>` quando quiser update parcial pelo estado do campo ([`operacoes.md`](operacoes.md)). Propriedades sem atributo não vão no envelope. Sem DI, o modelo por atributos não precisa de registro.
 
 ## Diagnósticos de compilação
 
@@ -71,11 +102,13 @@ Use `NullableState<T>` quando quiser update parcial pelo estado do campo ([`oper
 | SNK002 | coluna repetida | um campo por coluna |
 | SNK003 | tipo sem conversão | informe `SankhyaType` ou um `ISankhyaConverter<T>` |
 | SNK004 | `Computed` sem `Reads` | adicione `Reads(...)` ou aceite que é só de escrita |
-| SNK005 | SQL concatenado | use string interpolada direto na chamada |
+| SNK005 | SQL concatenado (só aviso, só SQL cru: `Where`/`FindAsync` não são verificados) | use string interpolada direto na chamada; trate como erro com `WarningsAsErrors` |
 | SNK006 | `null` em `NullableState<T>` | use `NullableState<T>.Clear()` |
 | SNK010 | modelo inacessível ao gerador | torne o modelo `public`/`internal`, não genérico, com construtor sem parâmetros (necessário para AOT) |
 
 ## Conferir um mapa sem servidor
+
+`SankhyaMapAssert` fica no pacote `SankhyaAPI.Client.Testing`. O `RoundTrip` monta um insert: deixe vazia a chave `AutoNumbered()`, senão ele lança `ArgumentException`.
 
 ```csharp
 var volta = SankhyaMapAssert.RoundTrip(new OrdemServico { Descricao = "Ação", DataExecucao = new(2026, 11, 7, 14, 30, 0) });

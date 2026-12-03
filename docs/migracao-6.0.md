@@ -366,7 +366,7 @@ As regras de chave continuam. A 6.0 valida a mesma coisa, mas a regra de `Nullab
 | Propriedade que não é `NullableState<T>` | `SankhyaModelBase` recusa (`ArgumentException`) | a regra não existe: POCO é aceito |
 | Mapa com dois campos auto-numerados na chave, ou coluna escrita duas vezes | não se aplica | `InvalidOperationException` ao usar o mapa; `SankhyaMaps.Validate<T>()` valida antes |
 
-A 6.0 não traz analisadores de código: as validações são feitas em tempo de execução.
+Estas validações são feitas em tempo de execução. Parte delas também é acusada na compilação pelos analisadores SNK001–SNK010 que vêm no pacote (por exemplo, SNK001 para mais de um auto-numerado na chave e SNK002 para coluna repetida).
 
 ## F11: Conversão de tipos
 
@@ -602,7 +602,11 @@ Estas mudanças não aparecem como erro de compilação. Revise-as depois de com
 14. **Cancelamento.** Todos os métodos públicos aceitam `CancellationToken` (opcional, então o código 5.x continua compilando onde não usa o parâmetro).
 15. **Observabilidade.** Há `ActivitySource`, `Meter` e logs estruturados com o nome `SankhyaAPI.Client`. Não há equivalente na 5.x.
 16. **Update de chave inexistente.** O saveRecord do Sankhya cria o registro (upsert). Na 6.0, `VerifyExistenceOnUpdate` (padrão `true`) confere as chaves antes, numa consulta por lote, e lança `SankhyaNotFoundException`. Desligue a opção para manter o comportamento antigo.
-17. **Erros tipados.** `Kind` e `SuggestedHttpStatus` em toda `SankhyaException`. Falha de transporte vira `SankhyaTransportException`, e a mensagem não tem mais o prefixo `SNK Error:` (ver F15).
+17. **Erros tipados.** `Kind` e `SuggestedHttpStatus` em toda `SankhyaException`. Falha de transporte vira `SankhyaTransportException`, e a mensagem não tem mais o prefixo `SNK Error:` (ver F15). Um `catch` que procurava o prefixo continua compilando e deixa de casar.
+18. **Ordem dos parâmetros de relatório.** `Parametro(classe, nome, valor)` virou `ReportParameter(nome, classe, valor)`. São três `string`: a ordem antiga **compila** e manda os valores trocados. Confira cada chamada.
+19. **Resultado cortado.** Acima de 5000 linhas, `QueryRawAsync`/`QueryAsDictionaryAsync` lançam `SankhyaTruncatedResultException`. Até a 5.1.0 as 5000 linhas voltavam como se fossem tudo (a mudança é da 5.2.0, que quem vem da 5.1.0 também atravessa).
+20. **Datas sem cultura.** As conversões de data e número não dependem mais da cultura da máquina. Na 5.x, `05/03/2026` podia ser lido como 3 de maio num host em inglês; confira dados que dependiam disso.
+21. **JSON.** `JsonSerialize()` saiu; `JsonSerializer` não usa camelCase por padrão (ver F16).
 
 ## Checklist
 

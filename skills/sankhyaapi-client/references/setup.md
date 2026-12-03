@@ -45,10 +45,14 @@ builder.Services.AddSankhya(o => builder.Configuration.GetSection("Sankhya").Bin
 Injete onde precisar:
 
 ```csharp
+using SankhyaAPI.Client.Repositories;
+using SankhyaAPI.Client.Reports;
+using SankhyaAPI.Client.Sql;
+
 public class ProdutoService(ISankhyaRepository<Produto> produtos, ISankhyaSql sql, ISankhyaReports relatorios) { ... }
 ```
 
-Também ficam registrados `SankhyaClient`, `ISankhyaSession` e `ISankhyaTransport`. As opções são validadas na inicialização (`ValidateOnStart`): uma URL sem `/mge`, um `http` sem `AllowHttp` ou uma senha vazia derrubam a aplicação na subida, com a lista de problemas.
+Também ficam registrados `SankhyaClient`, `ISankhyaSession`, `ISankhyaTransport` e `ISankhyaDiagnostics`. Numa API web, mantenha `SessionMode = Shared` e não abra sessão explícita (ver [`operacoes.md`](operacoes.md#sessão)). As opções são validadas na inicialização (`ValidateOnStart`): uma URL sem `/mge`, um `http` sem `AllowHttp` ou uma senha vazia derrubam a aplicação na subida, com a lista de problemas.
 
 ## 3b. Sem injeção de dependência (console, job, script)
 
@@ -67,7 +71,11 @@ await using SankhyaClient sankhya = SankhyaClient.Create(new SankhyaClientOption
 });
 
 var produtos = sankhya.Repository<Produto>();
+var sql = sankhya.Sql;              // ISankhyaSql
+var relatorios = sankhya.Reports;   // ISankhyaReports
 ```
+
+Modelo por atributos (`[SankhyaEntity]`) não precisa de registro: `sankhya.Repository<Produto>()` já funciona.
 
 ## 4. Opções
 
@@ -78,9 +86,9 @@ var produtos = sankhya.Repository<Produto>();
 | `SessionMode` | `Shared` | `PerOperation` para login e logout a cada operação (jobs raros, isolamento total) |
 | `MaxSessions` | 4 | máximo de chamadas paralelas (uma sessão por chamada) |
 | `Timeout` | 100 s | por tentativa de chamada |
-| `MaxRetries` | 2 | novas tentativas em falha transitória (5xx, conexão), só em leitura e login. Timeout **não** se repete: a requisição segue no servidor (uma escrita pode ter sido gravada), e no modo `Shared` a sessão é descartada |
-| `VerifyExistenceOnUpdate` | `true` | desligue só se o upsert do saveRecord for desejado |
-| `MissingIndexWarnings` | `true` | exclusão lenta (ou com timeout) loga `Warning` com o `CREATE INDEX` das FKs sem índice nas tabelas filhas; só SQL Server |
+| `MaxRetries` | 2 | novas tentativas em falha transitória (5xx, conexão), só em leitura e login. Timeout **não** se repete (desde a 6.0.1): a requisição segue no servidor (uma escrita pode ter sido gravada), e no modo `Shared` a sessão é descartada |
+| `VerifyExistenceOnUpdate` | `true` | desligue só se o upsert do saveRecord for desejado; vale para todos os updates do cliente |
+| `MissingIndexWarnings` | `true` | (6.1.0+) exclusão lenta (ou com timeout) loga `Warning` com o `CREATE INDEX` das FKs sem índice nas tabelas filhas; só SQL Server |
 | `SlowDeleteThreshold` | 10 s | a partir de quanto a exclusão conta como lenta |
 | `Dialect` | `SqlServer` | `Oracle` quando o Sankhya roda em Oracle (afeta datas no SQL cru) |
 | `AllowHttp` | `false` | só em desenvolvimento |

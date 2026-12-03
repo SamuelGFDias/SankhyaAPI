@@ -144,18 +144,20 @@ public sealed class SankhyaFakeServer : IDisposable
     /// </summary>
     public SankhyaFakeServer WithLoginSequence(params string[] sessionIds)
     {
-        for (int i = 0; i < sessionIds.Length; i++)
-        {
-            var request = Request.Create().WithPath(ServicePath).WithParam("serviceName", "MobileLoginSP.login").UsingPost();
-            var mapping = _server.Given(request).InScenario("login-sequence");
-            if (i > 0) mapping = mapping.WhenStateIs($"login-{i}");
-            if (i < sessionIds.Length - 1) mapping = mapping.WillSetStateTo($"login-{i + 1}");
-            mapping.RespondWith(Response.Create().WithHeader("Content-Type", "text/xml; charset=ISO-8859-1")
-                                        .WithBody(Xml("MobileLoginSP.login",
-                                            $"<responseBody><jsessionid>{sessionIds[i]}</jsessionid><idusu>{Base64("0")}</idusu></responseBody>"),
-                                            encoding: Encoding.Latin1));
-        }
+        ArgumentNullException.ThrowIfNull(sessionIds);
+        if (sessionIds.Length == 0) throw new ArgumentException("Informe ao menos um id de sessão.", nameof(sessionIds));
 
+        // Contador próprio em vez de cenário do WireMock: o estado do cenário não é atômico, e logins em paralelo
+        // recebiam o mesmo id.
+        int proximo = -1;
+        _server.Given(Request.Create().WithPath(ServicePath).WithParam("serviceName", "MobileLoginSP.login").UsingPost())
+               .RespondWith(Response.Create().WithHeader("Content-Type", "text/xml; charset=ISO-8859-1")
+                                    .WithBody(_ =>
+                                    {
+                                        int i = Math.Min(Interlocked.Increment(ref proximo), sessionIds.Length - 1);
+                                        return Xml("MobileLoginSP.login",
+                                            $"<responseBody><jsessionid>{sessionIds[i]}</jsessionid><idusu>{Base64("0")}</idusu></responseBody>");
+                                    }, encoding: Encoding.Latin1));
         return this;
     }
 
@@ -183,11 +185,25 @@ public sealed class SankhyaFakeServer : IDisposable
     /// </summary>
     /// <param name="serviceName">Nome do serviço a responder com atraso.</param>
     /// <param name="atraso">Tempo que o servidor espera antes de responder.</param>
-    public SankhyaFakeServer WithDelay(string serviceName, TimeSpan atraso)
+    /// <remarks>
+    /// Substitui o que foi registrado antes para o mesmo serviço e responde sem registros. Para atrasar uma resposta
+    /// com registros, use a sobrecarga que recebe as linhas. A chamada só aparece em <see cref="Calls"/> depois que o
+    /// atraso termina.
+    /// </remarks>
+    public SankhyaFakeServer WithDelay(string serviceName, TimeSpan atraso) => WithDelay(serviceName, atraso, []);
+
+    /// <summary>
+    /// Resposta de entidades com atraso e com os registros informados.
+    /// </summary>
+    /// <param name="serviceName">Nome do serviço a responder com atraso.</param>
+    /// <param name="atraso">Tempo que o servidor espera antes de responder.</param>
+    /// <param name="linhas">Uma matriz de valores por entidade, na ordem dos campos do mapa.</param>
+    public SankhyaFakeServer WithDelay(string serviceName, TimeSpan atraso, params string[][] linhas)
     {
         _server.Given(Request.Create().WithPath(ServicePath).WithParam("serviceName", serviceName).UsingPost())
                .RespondWith(Response.Create().WithDelay(atraso).WithHeader("Content-Type", "text/xml; charset=ISO-8859-1")
-                                    .WithBody(Xml(serviceName, "<responseBody />"), encoding: Encoding.Latin1));
+                                    .WithBody(Xml(serviceName, linhas.Length == 0 ? "<responseBody />" : $"<responseBody>{Entidades(linhas)}</responseBody>"),
+                                              encoding: Encoding.Latin1));
         return this;
     }
 
@@ -291,6 +307,7 @@ public static class SankhyaFakeServerExtensions
     /// <param name="fake">Servidor fake que recebe as requisições do cliente.</param>
     /// <param name="mode">Modo de sessão do cliente.</param>
     /// <param name="maxRetries">Número máximo de novas tentativas do cliente.</param>
+    /// <param name="configure">Ajuste das opções antes de criar o cliente (ex.: <c>o =&gt; o.VerifyExistenceOnUpdate = false</c>).</param>
     public static SankhyaClient CreateClient(
         this SankhyaFakeServer fake,
         SessionMode mode = SessionMode.PerOperation,
