@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using SankhyaAPI.Client.Diagnostics;
 using SankhyaAPI.Client.Exceptions;
 using SankhyaAPI.Client.Reports;
+using SankhyaAPI.Client.Session;
 using SankhyaAPI.Client.Tests.Support;
 
 namespace SankhyaAPI.Client.Tests.Unit;
@@ -108,6 +109,25 @@ public class NucleoFakeTests : IDisposable
 
         Assert.Equal(SankhyaFakeServer.SessionId, sessao.SessionId);
         Assert.Equal(0, sessao.UserCode);
+        Assert.Single(_fake.Calls(Login));
+        Assert.Single(_fake.Calls(Logout));
+    }
+
+    [Fact]
+    public async Task Escopo_de_sessao_com_await_using_faz_logout_ao_sair_do_bloco()
+    {
+        _fake.WithEntities(Load, ["0", "SUP"]);
+        await using SankhyaClient cliente = _fake.CreateClient(SessionMode.PerOperation);
+
+        await using (SankhyaSessionScope escopo = await cliente.Session.BeginSessionAsync())
+        {
+            await cliente.Repository<Usuario>("Usuario").FindAsync("1 = 1");
+            await cliente.Repository<Usuario>("Usuario").FindAsync("1 = 1");
+            Assert.Equal(SankhyaFakeServer.SessionId, escopo.Session.SessionId);
+            Assert.Empty(_fake.Calls(Logout));
+            await escopo.DisposeAsync(); // descartar duas vezes não faz um segundo logout
+        }
+
         Assert.Single(_fake.Calls(Login));
         Assert.Single(_fake.Calls(Logout));
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.2.0
+
+### Novidades
+
+- **`client.Session.BeginSessionAsync()`**: faz o login explícito e devolve um `SankhyaSessionScope` (`IAsyncDisposable`) que faz o logout ao ser descartado, para usar com `await using`. A sessão aberta fica em `escopo.Session`. O `LoginAsync`/`LogoutAsync` não mudam. O descarte encerra a sessão explícita do cliente mesmo que ela tenha sido aberta antes do escopo, então não aninhe escopos.
+
 ## 6.1.0
 
 ### Novidades
