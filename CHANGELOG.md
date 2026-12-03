@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.2.1
+
+### Correções
+
+- **`SankhyaAPI.Client.Testing`: `WithLoginSequence` com logins em paralelo.** O estado de cenário do WireMock não é atômico, e dois logins simultâneos podiam receber o mesmo id. Agora um contador entrega um id por login (o último se repete).
+- **`SankhyaAPI.Client.Testing`: `WithDelay(servico, atraso, linhas...)`.** Nova sobrecarga que atrasa uma resposta com registros. A versão sem linhas continua respondendo vazio e substituindo o que foi registrado antes (agora documentado).
+- **`SankhyaAPI.Client.Testing` passa a trazer os comentários XML** (IntelliSense das assinaturas do fake).
+
+### Documentação
+
+- Skill `sankhyaapi-client` revisada a partir de quatro testes com agentes (integração do zero com e sem DI, migração 5.1.0 → 6.x e 6.0 → 6.2): `using` em todos os exemplos, escopo de sessão e o alerta de que a sessão explícita serializa o cliente inteiro, limites da proteção contra SQL injection (SNK005 é só aviso; `Where`/`FindAsync` e `orderBy` não são verificados), ação por tipo de erro, `IExceptionHandler` que não expõe detalhe técnico, relatório numa API, chave composta e tabela `AD_`, formato do fake (`WithQuery`, `WithEntities`, nomes de serviço), receita com `WebApplicationFactory`, limite de escopo (customização no Sankhya) e tratamento de NU1102.
+- Migração: a seção 6.0.0 deste CHANGELOG ganhou a lista de mudanças de comportamento com ⚠; o guia `docs/migracao-6.0.md` acrescenta a ordem de `ReportParameter` (a antiga compila), o resultado cortado, as datas sem cultura e o JSON, e corrige a frase que dizia não haver analisadores.
+
 ## 6.2.0
 
 ### Novidades
@@ -31,6 +44,20 @@
 ## 6.0.0
 
 Versão com quebra de API, sem camada de compatibilidade com a 5.x. O guia de migração fica em `docs/migracao-6.0.md`.
+
+### ⚠ Mudanças de comportamento (compilam, mas fazem outra coisa)
+
+A lista completa está em `docs/migracao-6.0.md`, seção "Mudanças de comportamento". As que mais pegam:
+
+- ⚠ Sessão compartilhada (pool) por padrão; a 5.x fazia login e logout por operação (`PerOperation`).
+- ⚠ Update de chave inexistente lança `SankhyaNotFoundException` em vez de criar o registro (`VerifyExistenceOnUpdate`).
+- ⚠ `UpdateAsync(entidade)` sem `Track` nem `NullableState<T>` lança `InvalidOperationException`.
+- ⚠ `ReportParameter(nome, classe, valor)`: a ordem mudou em relação ao `Parametro(classe, nome, valor)` e a antiga compila.
+- ⚠ Timeout de 100 s por tentativa (era 1 dia) e repetição de leituras em falha transitória.
+- ⚠ `BaseUrl` sem `/mge` ou com `http` (sem `AllowHttp`) derruba a aplicação na subida.
+- ⚠ A mensagem de erro não tem mais o prefixo `SNK Error:`; trate por `Kind`.
+- ⚠ Conversões de data e número independentes da cultura da máquina; inteiros do dicionário do SQL voltam como `long`.
+- ⚠ JSON sem camelCase por padrão (`JsonSerialize()` saiu).
 
 ### Núcleo (P1)
 

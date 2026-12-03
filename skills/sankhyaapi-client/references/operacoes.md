@@ -1,5 +1,17 @@
 # Operações
 
+```csharp
+using SankhyaAPI.Client;
+using SankhyaAPI.Client.Exceptions;     // SankhyaException e subclasses
+using SankhyaAPI.Client.Mapping;        // NullableState<T>
+using SankhyaAPI.Client.Repositories;   // ISankhyaRepository<T>, Parameter, SankhyaPage<T>
+using SankhyaAPI.Client.Reports;        // ISankhyaReports, ReportParameter, SankhyaReportFile
+using SankhyaAPI.Client.Session;        // BeginSessionAsync, SankhyaSessionScope (6.2.0+)
+using SankhyaAPI.Client.Sql;            // ISankhyaSql, SankhyaSql, SankhyaRows<T>
+```
+
+Com DI, injete `ISankhyaRepository<T>`, `ISankhyaSql` e `ISankhyaReports`. Sem DI, tudo sai do cliente: `sankhya.Repository<T>()`, `sankhya.Sql`, `sankhya.Reports`, `sankhya.Session`.
+
 Todos os métodos aceitam `CancellationToken` (último parâmetro, opcional).
 
 ## CRUD (`ISankhyaRepository<T>`)
@@ -11,7 +23,8 @@ Produto? criado = await produtos.CreateAsync(produto);  // a chave auto-numerada
 List<Produto> lote = await produtos.CreateManyAsync(lista);   // uma chamada só
 await produtos.DeleteAsync(produto);                    // pela chave (simples ou composta)
 await produtos.DeleteManyAsync(lista);
-Produto? um = await produtos.GetAsync([10L]);           // chave composta: GetAsync([nunota, sequencia])
+Produto? um = await produtos.GetAsync([10L]);           // null se a chave não existe
+ItemNota? item = await itens.GetAsync([nunota, sequencia]);   // chave composta: valores na ordem das chamadas Key(...) do mapa
 ```
 
 Validações antes de chamar o servidor: chave auto-numerada preenchida no insert, chave não numerada vazia no insert e chave vazia em update ou delete lançam `ArgumentException`/`ArgumentNullException`.
@@ -51,13 +64,15 @@ List<Produto> ativos = await produtos.Query()
 await foreach (Produto p in produtos.Query().OrderBy(x => x.CodProd).StreamAsync())   // paginado, 50 por chamada
 { ... }
 
-SankhyaPage<Produto> pagina = await produtos.Query().ToPageAsync(0);   // Items, Page, HasMoreResult
+SankhyaPage<Produto> pagina = await produtos.Query().ToPageAsync(0);   // Items, Page, HasMoreResult; página começa em 0, até 50 registros (fixo)
 Produto? primeiro = await produtos.Query().OrderByDescending(x => x.CodProd).FirstOrDefaultAsync();
 ```
 
 Outras opções: `ModifiedSince(data)` (exige LOGTABOPER no Sankhya), `IgnoreCalculatedFields()`, `FileBasedPagination()`.
 
 Também há `FindAsync(expr)`, `FindAsync(expr, [Parameter.Texto(..), Parameter.Inteiro(..), Parameter.Decimal(..), Parameter.Data(..), Parameter.DataHora(..)], orderBy)` e `FindPageAsync`.
+
+Texto concatenado no `Where` ou no `FindAsync` compila sem aviso e chega ao servidor sem escape: o `?` é a única proteção. Bool vai como `S`/`N`.
 
 **O loadRecords não tem limite de linhas**: `FindAsync("1 = 1")` numa tabela grande traz tudo. Para volume, use `StreamAsync`.
 
@@ -77,23 +92,53 @@ Regras:
 - Teto fixo de **5000 linhas**: acima disso, `QueryRawAsync`/`QueryAsDictionaryAsync` lançam `SankhyaTruncatedResultException`.
 - `QueryPagedAsync` pede a ordenação à parte, e o SQL não pode ter `ORDER BY`.
 - Só `SELECT`: o servidor recusa UPDATE, DELETE e INSERT. A checagem dele só olha o começo do texto (um lote `SELECT ...; outro comando` chega ao banco), então nunca monte SQL por concatenação: use a interpolação do `SankhyaSql`, que escapa os valores.
-- Não guarde a interpolação numa `string` antes de passar: ela vira texto sem escape (SNK005). `SankhyaSql.Raw("...")` serve para SQL fixo.
+- Não guarde a interpolação numa `string` antes de passar: ela vira texto sem escape (SNK005). Ao quebrar o SQL com `+`, **todas** as partes precisam ser `$"..."`: uma parte `"..."` simples transforma o conjunto em `string`. Trate o SNK005 como erro (`<WarningsAsErrors>SNK005</WarningsAsErrors>`). `SankhyaSql.Raw("...")` serve para SQL fixo.
+- O `orderBy` de `QueryPagedAsync` e nomes de coluna ou tabela não são escapados: fixos no código, nunca do usuário.
 - O tipo da linha mapeia por `[XmlElement]`, pelo mapa registrado ou pelo nome da propriedade. No dicionário, inteiros voltam como `long`.
 
 ## Relatórios (`ISankhyaReports`)
 
 ```csharp
+// 42 é o NURFE do relatório. ReportParameter(nome, classe, valor): nessa ordem.
 await using SankhyaReportFile arquivo = await relatorios.GenerateAsync(42, [new ReportParameter("CODEMP", "java.math.BigDecimal", "1")]);
 await arquivo.Content.CopyToAsync(destino);   // ContentType, Format, CanExport, CanSendByEmail
+```
+
+Numa API, devolva o stream sem `await using` (o framework descarta o stream depois de enviar) e dê um nome ao arquivo, que não vem do servidor:
+
+```csharp
+app.MapGet("/pedidos/{nunota:long}/espelho", async (long nunota, ISankhyaReports relatorios, CancellationToken ct) =>
+{
+    SankhyaReportFile arquivo = await relatorios.GenerateAsync(42, [new ReportParameter("NUNOTA", "java.math.BigDecimal", nunota.ToString())], ct);
+    return Results.File(arquivo.Content, arquivo.ContentType, $"pedido-{nunota}.pdf");
+});
 ```
 
 ## Sessão
 
 - `Shared` (padrão): pool de até `MaxSessions` sessões reaproveitadas, uma operação por vez em cada. Sessão expirada é renovada e a operação repetida uma vez, o que é seguro: com status 3 o servidor não executou nada. O logout acontece no `DisposeAsync`.
 - `PerOperation`: login e logout em cada operação.
-- `await sankhya.Session.LoginAsync()` abre uma sessão explícita, usada por todas as operações até `LogoutAsync()`.
+- **Sessão explícita**: várias operações na mesma sessão, para jobs e rotinas curtas.
+
+```csharp
+// 6.2.0+: o logout acontece ao sair do bloco, inclusive com exceção
+await using (SankhyaSessionScope escopo = await sankhya.Session.BeginSessionAsync(ct))
+{
+    await produtos.UpdateAsync(p1, u => u.Set(x => x.Descricao), ct);
+    await produtos.UpdateAsync(p2, u => u.Set(x => x.Descricao), ct);
+}   // escopo.Session.SessionId fica disponível dentro do bloco
+
+// Antes da 6.2.0: LoginAsync + LogoutAsync num finally
+await sankhya.Session.LoginAsync(ct);
+try { /* operações */ }
+finally { await sankhya.Session.LogoutAsync(ct); }
+```
+
+⚠ A sessão explícita é **do cliente, não do fluxo**: enquanto estiver aberta, todas as operações de todas as threads passam por ela, **uma por vez**, em qualquer modo. Com DI o cliente é singleton, então uma requisição que abre a sessão serializa a API inteira, e o logout de uma encerra a sessão que as outras estão usando. Não use em API web nem em serviço concorrente (nem no startup, nem por requisição). Não aninhe escopos: o descarte do interno encerra a sessão. Depois de um timeout, a sessão explícita continua a mesma (no `Shared`, o pool descarta e troca).
 
 ## Serviço que o pacote não cobre
+
+Para chamar um serviço de **dados** do `service.sbr` que o pacote não encapsula. Não é caminho para criar customização no Sankhya (botão, evento, tela): isso está fora do escopo do pacote.
 
 ```csharp
 SankhyaXmlResponse r = await sankhya.Session.ExecuteAsync((id, ct) =>
@@ -104,6 +149,7 @@ SankhyaXmlResponse r = await sankhya.Session.ExecuteAsync((id, ct) =>
 
 Exclusão que estoura o timeout costuma ser FK sem índice na tabela filha: o banco varre a filha inteira para cada exclusão (e espera os locks dela). O timeout não cancela nada: a exclusão termina no servidor.
 
-- O pacote avisa sozinho (`Warning` com o `CREATE INDEX`) quando um delete passa de `SlowDeleteThreshold` ou estoura o tempo (`MissingIndexWarnings`, ligado por padrão).
+- (6.1.0+) O pacote avisa sozinho (`Warning` com o `CREATE INDEX`) quando um delete passa de `SlowDeleteThreshold` ou estoura o tempo (`MissingIndexWarnings`, ligado por padrão). Só aparece se houver logger (fora de DI, passe o `ILoggerFactory` no `SankhyaClient.Create`), só considera filhas com 10 mil linhas ou mais e **não roda com sessão explícita aberta** (a consulta iria na mesma sessão do delete): nesse caso, use o método sob demanda.
+- Depois de um timeout, confira se o registro foi excluído antes de repetir: a exclusão segue no servidor.
 - Sob demanda: `await client.Diagnostics.FindMissingForeignKeyIndexesAsync("Contato")` devolve `SankhyaIndexSuggestion` (filha, colunas, linhas, `CreateIndexSql`), da filha maior para a menor. Aceita entidade ou tabela. Só SQL Server (`NotSupportedException` no Oracle).
 - Recomende revisar com o DBA e preferir tabelas `AD_`; não crie índice pelo pacote.

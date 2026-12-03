@@ -10,7 +10,8 @@ Pacote .NET (net8.0 e net10.0) que fala com o `service.sbr` do Sankhya: sessão,
 ## Primeiro passo: descobrir a situação
 
 1. **Versão instalada**: procure `PackageReference Include="SankhyaAPI.Client"` nos `.csproj` do projeto do usuário.
-2. **Versão alvo**: a que o usuário pediu, ou a mais recente (`dotnet package search SankhyaAPI.Client --exact-match`, ou a pasta mais nova em `~/.nuget/packages/sankhyaapi.client/`).
+2. **Versão alvo**: a que o usuário pediu, ou a mais recente publicada (`dotnet package search SankhyaAPI.Client --exact-match`, ou `https://api.nuget.org/v3-flatcontainer/sankhyaapi.client/index.json`). A pasta `~/.nuget/packages/sankhyaapi.client/` só mostra o que já está em cache.
+   - Se o restore falhar com **NU1102** (versão não encontrada): logo depois de um release o feed demora alguns minutos; rode `dotnet nuget locals http-cache --clear` e tente de novo. Se continuar, a versão não está publicada (o CHANGELOG do GitHub pode citar uma versão que ainda não chegou ao nuget.org). Diga ao usuário qual é a mais recente publicada e **não troque de alvo sem confirmar**.
 3. Escolha o roteiro:
 
 | Situação | Leia |
@@ -20,6 +21,8 @@ Pacote .NET (net8.0 e net10.0) que fala com o `service.sbr` do Sankhya: sessão,
 | Gravar, consultar, SQL, relatório | [`references/operacoes.md`](references/operacoes.md) |
 | Tratar erro, devolver status HTTP, regra de negócio em trigger | [`references/erros.md`](references/erros.md) |
 | Testar a integração sem Sankhya real | [`references/testes.md`](references/testes.md) |
+
+**Fora do escopo do pacote**: criar ou alterar customizações dentro do Sankhya (botão de ação, evento programável, ação agendada, tela, dashboard, componente de BI, relatório). O pacote só consome serviços e dados. Diga isso ao usuário e use a skill de customização (`sankhya`, se estiver instalada). Não tente fazer pelo `Transport`.
 
 ## Onde estão as fontes de verdade
 
@@ -38,8 +41,10 @@ Nesta skill, prefira o que está nesses arquivos ao que você lembra: a API muda
 
 - **Credenciais** vêm de user-secrets, variável de ambiente ou cofre. Nunca escreva senha em código, `appsettings.json` versionado, log ou chat.
 - **URL base** termina em `/mge` (por exemplo `https://erp.empresa.com.br/mge`), com https. `AllowHttp` só em desenvolvimento.
-- **Valor vindo do usuário** nunca é concatenado em expressão ou SQL: use `Query().Where("... ?", valor)`, `FindAsync(expr, [Parameter...])` ou `SankhyaSql` interpolado.
+- **Valor vindo do usuário** nunca é concatenado em expressão ou SQL: use `Query().Where("... ?", valor)`, `FindAsync(expr, [Parameter...])` ou `SankhyaSql` interpolado. O compilador **não** protege por você: o SNK005 é só aviso e só cobre SQL cru; `Where`/`FindAsync` com texto concatenado compilam sem alerta nenhum. Nome de coluna, tabela e `orderBy` não são escapados: nunca venham do usuário (escolha de uma lista fixa no código). Em `LIKE`, `%` e `_` digitados pelo usuário continuam valendo como curinga.
 - **Um cliente por aplicação**: `AddSankhya` registra singleton. Fora de DI, crie um `SankhyaClient` e descarte com `await using`.
+- **Sessão explícita (`LoginAsync`/`BeginSessionAsync`) é global ao cliente** e serializa todas as operações, de todas as threads. Não use em API web nem em serviço concorrente: deixe o pool do modo `Shared` (ver [`references/operacoes.md`](references/operacoes.md#sessão)).
+- **Namespaces**: o pacote divide os tipos em `SankhyaAPI.Client` (cliente, `AddSankhya`), `.Configuration` (opções, `SessionMode`), `.Mapping` (mapas, atributos, `NullableState<T>`), `.Repositories` (`ISankhyaRepository<T>`, `Parameter`, `SankhyaPage<T>`), `.Sql` (`ISankhyaSql`, `SankhyaSql`, `SankhyaRows<T>`), `.Reports` (`ISankhyaReports`, `ReportParameter`, `SankhyaReportFile`), `.Exceptions`, `.Session` (`BeginSessionAsync`, `SankhyaSessionScope`), `.Diagnostics` e `.Testing` (pacote de testes).
 - **Trate erro por `ex.Kind`**, nunca por texto da mensagem.
 
 ## Armadilhas do Sankhya que o pacote já cobre (e que o usuário precisa saber)
