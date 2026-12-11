@@ -92,6 +92,53 @@ public sealed class SankhyaFakeServer : IDisposable
         Responder(serviceName, Xml(serviceName, responseBody));
 
     /// <summary>
+    /// Responde a um serviço de módulo (<c>mgecom@CACSP.confirmarNota</c>, <c>workflow@ListaTarefaSP.finishTask</c>), que
+    /// o cliente chama em <c>/&lt;modulo&gt;/service.sbr</c> com <c>mgeSession</c>, com o corpo XML informado.
+    /// </summary>
+    /// <param name="module">Módulo, por exemplo <c>mgecom</c> ou <c>workflow</c>.</param>
+    /// <param name="serviceName">Nome do serviço sem o prefixo, por exemplo <c>CACSP.confirmarNota</c>.</param>
+    /// <param name="responseBody">Conteúdo que vai dentro do <c>serviceResponse</c>.</param>
+    /// <param name="status">Valor do atributo <c>status</c>.</param>
+    public SankhyaFakeServer WithModuleXml(string module, string serviceName, string responseBody, string status = "1") =>
+        Responder(serviceName, XmlStatus(serviceName, status, responseBody), path: $"/{module}/service.sbr");
+
+    /// <summary>
+    /// Responde ao serviço (JSON, <c>outputType=json</c>) com o <c>responseBody</c> informado. Para serviço de módulo,
+    /// informe <paramref name="module"/>.
+    /// </summary>
+    /// <param name="serviceName">Nome do serviço sem o prefixo de módulo.</param>
+    /// <param name="responseBodyJson">Objeto JSON do <c>responseBody</c>.</param>
+    /// <param name="status">Valor de <c>status</c>.</param>
+    /// <param name="statusMessage">Valor de <c>statusMessage</c>, em texto puro (como no JSON do Sankhya), quando houver.</param>
+    /// <param name="module">Módulo (<c>workflow</c>, <c>mgecom</c>), ou <c>null</c> para o <c>/mge</c>.</param>
+    /// <param name="extraJson">Propriedades a mais no objeto raiz (sem chaves externas), por exemplo <c>"clientEvents":[...]</c>.</param>
+    public SankhyaFakeServer WithJson(
+        string serviceName,
+        string responseBodyJson = "{}",
+        string status = "1",
+        string? statusMessage = null,
+        string? module = null,
+        string? extraJson = null)
+    {
+        string message = statusMessage == null ? "" : $",\"statusMessage\":\"{System.Text.Json.JsonEncodedText.Encode(statusMessage)}\"";
+        string extra = extraJson == null ? "" : "," + extraJson;
+        return Responder(serviceName,
+            $$$"""{"serviceName":"{{{serviceName}}}","status":"{{{status}}}","pendingPrinting":"false"{{{message}}},"responseBody":{{{responseBodyJson}}}{{{extra}}}}""",
+            "application/json",
+            path: module == null ? ServicePath : $"/{module}/service.sbr");
+    }
+
+    /// <summary>
+    /// Aceita o upload para a sessão (<c>sessionUpload.mge</c>), que o Sankhya responde com uma página HTML.
+    /// </summary>
+    public SankhyaFakeServer WithSessionUpload()
+    {
+        _server.Given(Request.Create().WithPath("/mge/sessionUpload.mge").UsingPost())
+               .RespondWith(Response.Create().WithHeader("Content-Type", "text/html").WithBody("<html>Anexos</html>"));
+        return this;
+    }
+
+    /// <summary>
     /// Resposta XML com o status e o conteúdo informados, para exercitar combinações de status e mensagem.
     /// </summary>
     /// <param name="serviceName">Nome do serviço a responder.</param>
@@ -282,9 +329,9 @@ public sealed class SankhyaFakeServer : IDisposable
     /// </summary>
     public void Dispose() => _server.Stop();
 
-    private SankhyaFakeServer Responder(string serviceName, string body, string contentType = "text/xml", int status = 200)
+    private SankhyaFakeServer Responder(string serviceName, string body, string contentType = "text/xml", int status = 200, string path = ServicePath)
     {
-        _server.Given(Request.Create().WithPath(ServicePath).WithParam("serviceName", serviceName).UsingPost())
+        _server.Given(Request.Create().WithPath(path).WithParam("serviceName", serviceName).UsingPost())
                .RespondWith(Response.Create()
                                     .WithStatusCode(status)
                                     .WithHeader("Content-Type", contentType + "; charset=ISO-8859-1")

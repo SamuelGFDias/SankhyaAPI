@@ -2,7 +2,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SankhyaAPI.Client.Actions;
 using SankhyaAPI.Client.Configuration;
+using SankhyaAPI.Client.Datasets;
+using SankhyaAPI.Client.Dictionary;
+using SankhyaAPI.Client.Flow;
+using SankhyaAPI.Client.Notes;
 using SankhyaAPI.Client.Diagnostics;
 using SankhyaAPI.Client.Mapping;
 using SankhyaAPI.Client.Reports;
@@ -14,7 +19,7 @@ using SankhyaAPI.Client.Transport;
 namespace SankhyaAPI.Client;
 
 /// <summary>
-/// Ponto de entrada do pacote: sessão, repositórios de entidade, SQL e relatórios. Com injeção de dependência,
+/// Ponto de entrada do pacote: sessão, repositórios de entidade, SQL, relatórios, botões de ação, dicionário, notas, Flow e datasets. Com injeção de dependência,
 /// use <see cref="SankhyaServiceCollectionExtensions.AddSankhya"/>; sem ela, <see cref="Create"/>.
 /// Descarte para encerrar a sessão.
 /// </summary>
@@ -35,7 +40,12 @@ public sealed class SankhyaClient : IAsyncDisposable
         Transport = transport;
         Session = session;
         Sql = new SankhyaSqlClient(transport, session, options.Dialect);
-        Reports = new SankhyaReports(transport, session);
+        Reports = new SankhyaReports(transport, session, Sql);
+        Actions = new SankhyaActions(transport, session);
+        Dictionary = new SankhyaDictionary(Sql);
+        Notes = new SankhyaNotes(transport, session, Sql);
+        Flow = new SankhyaFlow(transport, session);
+        Datasets = new SankhyaDatasets(transport, session);
         _diagnostics = new SankhyaDiagnostics(Sql, options, diagnosticsLogger, session is SankhyaSession s ? () => s.HasExplicitSession : null);
         _options = options;
         _ownedHttpClient = ownedHttpClient;
@@ -67,6 +77,21 @@ public sealed class SankhyaClient : IAsyncDisposable
     public ISankhyaSql Sql { get; }
 
     public ISankhyaReports Reports { get; }
+
+    /// <summary>Botões de ação: listar os de uma entidade e executar rotina Java.</summary>
+    public ISankhyaActions Actions { get; }
+
+    /// <summary>Dicionário de dados: tabelas, entidades, campos e opções de lista.</summary>
+    public ISankhyaDictionary Dictionary { get; }
+
+    /// <summary>Notas e pedidos pela Central de Notas: incluir, itens, confirmar, faturar, excluir, cancelar, liberação.</summary>
+    public ISankhyaNotes Notes { get; }
+
+    /// <summary>Sankhya Flow em execução: iniciar processo, pegar, preencher e concluir tarefa, cancelar solicitação.</summary>
+    public ISankhyaFlow Flow { get; }
+
+    /// <summary>Gravação pelo mecanismo de dataset das telas e upload de arquivo para a sessão.</summary>
+    public ISankhyaDatasets Datasets { get; }
 
     /// <summary>
     /// Diagnósticos de desempenho (índices que faltam). O aviso automático em exclusão lenta é controlado por
@@ -113,7 +138,9 @@ public static class SankhyaServiceCollectionExtensions
     /// <summary>
     /// Registra o cliente Sankhya: opções validadas na inicialização, <c>HttpClient</c> pelo
     /// <c>IHttpClientFactory</c> (sem cookies), sessão (singleton), <see cref="ISankhyaSql"/>,
-    /// <see cref="ISankhyaReports"/>, <see cref="ISankhyaDiagnostics"/> e <see cref="SankhyaClient"/>.
+    /// <see cref="ISankhyaReports"/>, <see cref="ISankhyaDiagnostics"/>, <see cref="ISankhyaActions"/>,
+    /// <see cref="ISankhyaDictionary"/>, <see cref="ISankhyaNotes"/>, <see cref="ISankhyaFlow"/>,
+    /// <see cref="ISankhyaDatasets"/> e <see cref="SankhyaClient"/>.
     /// </summary>
     /// <example>
     /// <code>
@@ -150,6 +177,11 @@ public static class SankhyaServiceCollectionExtensions
         services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Sql);
         services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Reports);
         services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Diagnostics);
+        services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Actions);
+        services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Dictionary);
+        services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Notes);
+        services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Flow);
+        services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Datasets);
 
         return new SankhyaBuilder(services);
     }

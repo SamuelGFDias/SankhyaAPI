@@ -25,10 +25,70 @@ public static class SankhyaServices
     public const string RemoveRecord = "CRUDServiceProvider.removeRecord";
     public const string ExecuteQuery = "DbExplorerSP.executeQuery";
     public const string Report = "VisualizadorRelatorios.visualizarRelatorio";
+    public const string ReportParameters = "VisualizadorRelatorios.requisitarParametros";
+    public const string ReportsForInstance = "VisualizadorRelatorios.getRelatoriosDisponiveisPorInstancia";
+    public const string ExecQuery = "ExecQuerySP.execQuery";
+    public const string GetActions = "ActionButtonsSP.getActions";
+    public const string ExecuteJava = "ActionButtonsSP.executeJava";
+    public const string DatasetSave = "DatasetSP.save";
+    public const string DatasetRemove = "DatasetSP.removeRecord";
+
+    // Notas e pedidos: CACSP e SelecaoDocumentoSP só existem no módulo mgecom (no /mge: "Nenhum provedor foi encontrado").
+    public const string NoteCreate = "mgecom@CACSP.incluirNota";
+    public const string NoteHeaderSave = "mgecom@CACSP.incluirAlterarCabecalhoNota";
+    public const string NoteItemSave = "mgecom@CACSP.incluirAlterarItemNota";
+    public const string NoteItemDelete = "mgecom@CACSP.excluirItemNota";
+    public const string NoteConfirm = "mgecom@CACSP.confirmarNota";
+    public const string NotesDelete = "mgecom@CACSP.excluirNotas";
+    public const string NoteCancel = "mgecom@CACSP.cancelarNota";
+    public const string Invoice = "mgecom@SelecaoDocumentoSP.faturar";
+    public const string ReleaseDecide = "LiberacaoLimitesSP.liberarNegarLimites";
+    public const string SettlementData = "BaixaFinanceiroSP.montaDadosBaixa";
+
+    // Sankhya Flow: módulo workflow.
+    public const string FlowStart = "workflow@ListaTarefaSP.startProcess";
+    public const string FlowAssign = "workflow@ListaTarefaSP.setAssigneeTask";
+    public const string FlowFinish = "workflow@ListaTarefaSP.finishTask";
+    public const string FlowCancel = "workflow@AcompanhamentoSolicitacoesSP.cancelarSolicitacao";
+
+    /// <summary>
+    /// Nome do serviço sem o prefixo de módulo (<c>mgecom@CACSP.confirmarNota</c> vira <c>CACSP.confirmarNota</c>).
+    /// </summary>
+    public static string NameOf(string serviceName) => SankhyaRoute.Parse(serviceName).Name;
 }
 
 /// <summary>
-/// Resposta XML já validada (status 1). <see cref="ResponseBody"/> é o elemento <c>&lt;responseBody&gt;</c>, quando há.
+/// Onde o serviço roda. <c>"modulo@Servico"</c> (por exemplo <c>mgecom@CACSP.confirmarNota</c> ou
+/// <c>workflow@ListaTarefaSP.finishTask</c>) vai para <c>/modulo/service.sbr</c>, ao lado do <c>/mge</c>, com a sessão do
+/// <c>/mge</c> no parâmetro <c>mgeSession</c>, como as telas fazem. Sem prefixo (ou <c>mge@</c>), fica no <c>/mge</c>.
+/// </summary>
+internal readonly record struct SankhyaRoute(string? Module, string Name)
+{
+    public static SankhyaRoute Parse(string serviceName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(serviceName);
+        int at = serviceName.IndexOf('@');
+        if (at < 0) return new SankhyaRoute(null, serviceName);
+
+        string module = serviceName[..at];
+        string name = serviceName[(at + 1)..];
+        if (module.Length == 0 || !module.All(char.IsAsciiLetterOrDigit) || name.Length == 0)
+            throw new ArgumentException($"Serviço inválido: '{serviceName}'. Use 'modulo@Servico.metodo', por exemplo 'mgecom@CACSP.confirmarNota'.", nameof(serviceName));
+        return new SankhyaRoute(string.Equals(module, "mge", StringComparison.OrdinalIgnoreCase) ? null : module.ToLowerInvariant(), name);
+    }
+
+    public string Path(string? sessionId, bool json)
+    {
+        string output = json ? "&outputType=json" : "";
+        if (Module == null) return $"service.sbr?serviceName={Name}{output}";
+        if (sessionId == null)
+            throw new InvalidOperationException($"O serviço {Module}@{Name} roda no módulo '{Module}' e precisa da sessão do /mge (mgeSession).");
+        return $"../{Module}/service.sbr?serviceName={Name}{output}&mgeSession={Uri.EscapeDataString(sessionId)}";
+    }
+}
+
+/// <summary>
+/// Resposta XML já validada (status 1, ou 2 = sucesso com mensagem em <see cref="Message"/>). <see cref="ResponseBody"/> é o elemento <c>&lt;responseBody&gt;</c>, quando há.
 /// </summary>
 public sealed record SankhyaXmlResponse(string ServiceName, string? Status, string? Message, XElement? ResponseBody);
 
@@ -40,10 +100,12 @@ public interface ISankhyaTransport
 {
     /// <summary>
     /// Envia <c>&lt;serviceRequest serviceName="..."&gt;&lt;requestBody&gt;...&lt;/requestBody&gt;&lt;/serviceRequest&gt;</c>
-    /// com os elementos informados dentro do <c>requestBody</c>.
+    /// com os elementos informados dentro do <c>requestBody</c>. <paramref name="serviceName"/> aceita o prefixo de módulo
+    /// (<c>mgecom@CACSP.confirmarNota</c>, <c>workflow@ListaTarefaSP.finishTask</c>): a chamada vai para o módulo, com a
+    /// sessão do <c>/mge</c> em <c>mgeSession</c>.
     /// </summary>
     /// <param name="idempotent">Se a operação pode ser repetida em falha transitória de transporte.</param>
-    /// <exception cref="SankhyaException">O Sankhya respondeu com status diferente de 1.</exception>
+    /// <exception cref="SankhyaException">O Sankhya respondeu com status diferente de 1 e 2 (2 = sucesso com mensagem).</exception>
     /// <exception cref="SankhyaTransportException">Falha HTTP, tempo esgotado ou resposta ilegível.</exception>
     Task<SankhyaXmlResponse> SendXmlAsync(
         string serviceName,
@@ -54,6 +116,7 @@ public interface ISankhyaTransport
 
     /// <summary>
     /// Envia o envelope JSON (<c>outputType=json</c>) e devolve o documento da resposta, já validado. Descarte o documento.
+    /// Aceita o prefixo de módulo, como <see cref="SendXmlAsync"/>.
     /// </summary>
     Task<JsonDocument> SendJsonAsync(
         string serviceName,
@@ -69,7 +132,30 @@ public interface ISankhyaTransport
     Task<Stream> DownloadAsync(string relativePath, string sessionId, CancellationToken cancellationToken = default);
 }
 
-internal sealed class SankhyaTransport : ISankhyaTransport
+/// <summary>
+/// Operações do transporte padrão que não fazem parte de <see cref="ISankhyaTransport"/> (para não quebrar quem o
+/// implementa): JSON sem a validação de status (botões de ação leem o status 0 e os clientEvents) e upload para a sessão.
+/// </summary>
+internal interface ISankhyaTransportExtras
+{
+    /// <summary>
+    /// Como <see cref="ISankhyaTransport.SendJsonAsync"/>, mas só o status 3 (sessão expirada) vira exceção: o chamador lê
+    /// o status e a mensagem.
+    /// </summary>
+    Task<JsonDocument> SendJsonUncheckedAsync(
+        string serviceName,
+        Action<Utf8JsonWriter> writeRequestBody,
+        string sessionId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <c>sessionUpload.mge</c>: guarda o arquivo na sessão, para o próximo <c>DatasetSP.save</c> com o marcador
+    /// <c>$file.session.key{chave}</c>.
+    /// </summary>
+    Task UploadAsync(string sessionKey, ReadOnlyMemory<byte> content, string fileName, bool asFileItem, string sessionId, CancellationToken cancellationToken);
+}
+
+internal sealed class SankhyaTransport : ISankhyaTransport, ISankhyaTransportExtras
 {
     internal const string HttpClientName = "SankhyaAPI.Client";
 
@@ -106,13 +192,15 @@ internal sealed class SankhyaTransport : ISankhyaTransport
         bool idempotent,
         CancellationToken cancellationToken = default)
     {
+        SankhyaRoute route = SankhyaRoute.Parse(serviceName);
+        serviceName = route.Name;
         var envelope = new XElement("serviceRequest", new XAttribute("serviceName", serviceName), new XElement("requestBody", requestBody));
         byte[] body = Serialize(envelope);
 
         XDocument document = await SendAsync(
             serviceName,
             () => new ByteArrayContent(body) { Headers = { { "Content-Type", "text/xml; charset=UTF-8" } } },
-            $"service.sbr?serviceName={serviceName}",
+            route.Path(sessionId, json: false),
             sessionId,
             idempotent,
             ReadXmlAsync,
@@ -129,19 +217,37 @@ internal sealed class SankhyaTransport : ISankhyaTransport
         return new SankhyaXmlResponse(serviceName, status, message, root.Element("responseBody"));
     }
 
-    public async Task<JsonDocument> SendJsonAsync(
+    public Task<JsonDocument> SendJsonAsync(
         string serviceName,
         Action<Utf8JsonWriter> writeRequestBody,
         string? sessionId,
         bool idempotent,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SendJsonCoreAsync(serviceName, writeRequestBody, sessionId, idempotent, checkStatus: true, cancellationToken);
+
+    public Task<JsonDocument> SendJsonUncheckedAsync(
+        string serviceName,
+        Action<Utf8JsonWriter> writeRequestBody,
+        string sessionId,
+        CancellationToken cancellationToken) =>
+        SendJsonCoreAsync(serviceName, writeRequestBody, sessionId, idempotent: false, checkStatus: false, cancellationToken);
+
+    private async Task<JsonDocument> SendJsonCoreAsync(
+        string serviceName,
+        Action<Utf8JsonWriter> writeRequestBody,
+        string? sessionId,
+        bool idempotent,
+        bool checkStatus,
+        CancellationToken cancellationToken)
     {
+        SankhyaRoute route = SankhyaRoute.Parse(serviceName);
+        serviceName = route.Name;
         byte[] body = SerializeJson(serviceName, writeRequestBody);
 
         JsonDocument document = await SendAsync(
             serviceName,
             () => new ByteArrayContent(body) { Headers = { { "Content-Type", "application/json; charset=UTF-8" } } },
-            $"service.sbr?serviceName={serviceName}&outputType=json",
+            route.Path(sessionId, json: true),
             sessionId,
             idempotent,
             // Lido como texto: respeita o charset do Content-Type em vez de supor UTF-8.
@@ -150,15 +256,48 @@ internal sealed class SankhyaTransport : ISankhyaTransport
 
         try
         {
-            JsonElement root = document.RootElement;
-            string? status = root.TryGetProperty("status", out JsonElement s) ? s.GetString() : null;
-            string? message = root.TryGetProperty("statusMessage", out JsonElement m) ? SankhyaText.DecodeBase64(m.GetString()) : null;
-            SankhyaResponses.EnsureSuccess(serviceName, status, message, null);
+            (string? status, string? message, string? tsErrorCode) = SankhyaResponses.ReadJsonStatus(document.RootElement);
+            if (checkStatus || status == "3") SankhyaResponses.EnsureSuccess(serviceName, status, message, tsErrorCode);
             return document;
         } catch
         {
             document.Dispose();
             throw;
+        }
+    }
+
+    public async Task UploadAsync(
+        string sessionKey,
+        ReadOnlyMemory<byte> content,
+        string fileName,
+        bool asFileItem,
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        string path = $"sessionUpload.mge?sessionkey={Uri.EscapeDataString(sessionKey)}" + (asFileItem ? "&fitem=S&salvar=S&useCache=N" : "");
+
+        using var form = new MultipartFormDataContent();
+        var file = new ReadOnlyMemoryContent(content);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        form.Add(file, "arquivo", fileName);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = form };
+        request.Headers.Add("Cookie", $"JSESSIONID={sessionId}");
+
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_options.Timeout);
+        try
+        {
+            using HttpResponseMessage response = await _http.SendAsync(request, timeout.Token);
+            EnsureHttpSuccess(response, "sessionUpload.mge");
+        } catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new SankhyaTransportException("Tempo esgotado ao enviar o arquivo para a sessão do Sankhya.", SankhyaErrorKind.Timeout, "sessionUpload.mge", ex);
+        } catch (HttpRequestException ex)
+        {
+            throw new SankhyaTransportException(ex.Message, SankhyaErrorKind.Unavailable, "sessionUpload.mge", ex, ex.StatusCode);
         }
     }
 
@@ -321,13 +460,33 @@ internal static class SankhyaResponses
 {
     private const string StatusSucesso = "1";
 
+    /// <summary>Sucesso com mensagem (por exemplo, <c>setMensagemRetorno</c> num botão de ação Java).</summary>
+    private const string StatusSucessoComMensagem = "2";
+
     /// <summary>
-    /// Decide pelo <c>status</c> (1 = sucesso); a mensagem só compõe o texto. Sem <c>status</c>, vale a presença
-    /// de mensagem. O erro é classificado por <see cref="SankhyaErrorClassifier"/>.
+    /// <c>status</c>, <c>statusMessage</c> (texto puro no JSON; base64 só em respostas antigas) e
+    /// <c>tsError.tsErrorCode</c> de uma resposta JSON.
+    /// </summary>
+    public static (string? Status, string? Message, string? TsErrorCode) ReadJsonStatus(JsonElement root)
+    {
+        string? status = root.TryGetProperty("status", out JsonElement s) ? s.ToString() : null;
+        string? message = root.TryGetProperty("statusMessage", out JsonElement m) && m.ValueKind == JsonValueKind.String
+                              ? SankhyaText.DecodeBase64(m.GetString())
+                              : null;
+        string? code = root.TryGetProperty("tsError", out JsonElement e) && e.ValueKind == JsonValueKind.Object
+                    && e.TryGetProperty("tsErrorCode", out JsonElement c)
+                           ? c.ToString()
+                           : null;
+        return (status, message, code);
+    }
+
+    /// <summary>
+    /// Decide pelo <c>status</c> (1 = sucesso; 2 = sucesso com mensagem); a mensagem só compõe o texto. Sem
+    /// <c>status</c>, vale a presença de mensagem. O erro é classificado por <see cref="SankhyaErrorClassifier"/>.
     /// </summary>
     public static void EnsureSuccess(string serviceName, string? status, string? message, string? tsErrorCode)
     {
-        bool falhou = string.IsNullOrEmpty(status) ? message != null : status != StatusSucesso;
+        bool falhou = string.IsNullOrEmpty(status) ? message != null : status is not (StatusSucesso or StatusSucessoComMensagem);
         if (!falhou) return;
 
         SankhyaException erro = SankhyaErrorClassifier.Create(serviceName, status, message, tsErrorCode);

@@ -16,6 +16,7 @@ Comportamento do servidor Sankhya: [`docs/sankhya-protocolo.md`](../../../docs/s
 | `Mapping/` | `SankhyaEntityMap<T>` (fluente), `AttributeMaps` (atributos), `EntityMap`/`MemberMap` (mapa compilado), `SankhyaFormat` (conversões), `NullableState<T>` imutável, `SankhyaAccessorRegistry` (acessores gerados) |
 | `Repositories/` | `SankhyaRepository<T>` (CRUD, update parcial, `VerifyExistenceOnUpdate`), `SankhyaQuery<T>`, `EntityXml` (envelopes e leitura de `<entities>`) |
 | `Sql/` | `SankhyaSqlClient` (executeQuery, top, paginado), `SankhyaSql` (interpolação com escape) |
+| `Notes/`, `Actions/`, `Dictionary/`, `Flow/`, `Datasets/` | serviços além do CRUD (6.3.0): Central de Notas (`mgecom@CACSP`), botões de ação, dicionário (`TDD*` via executeQuery), Sankhya Flow (`workflow@`), `DatasetSP` e upload. Formatos verificados no repositório sankhya-ai (`docs/api/`) |
 | `Exceptions/` | `SankhyaException` + `SankhyaErrorKind` + `SuggestedHttpStatus`; `SankhyaErrorClassifier` (regras tiradas de respostas reais) |
 | `SankhyaAPI.Client.Generators/` | generator de acessores + analisadores SNK001–SNK010 (netstandard2.0, empacotado em `analyzers/dotnet/cs`) |
 | `SankhyaAPI.Client.Testing/` | `SankhyaFakeServer` (WireMock.Net), `CreateClient`, `SankhyaMapAssert` |
@@ -28,6 +29,7 @@ Comportamento do servidor Sankhya: [`docs/sankhya-protocolo.md`](../../../docs/s
 ```
 
 - Credenciais em `~/.config/sankhyaapi/teste.env` (600). Nunca imprimir nem versionar.
+- **Os testes reais também leem `SANKHYA_BASE_URL`/`SANKHYA_USER`/`SANKHYA_PASSWORD` do ambiente.** Numa sessão em que essas variáveis apontam para outro Sankhya (por exemplo, o de um cliente no agente sankhya-ai), o `dotnet test` roda os testes reais contra ele, e o teste de trigger do item altera um item que o teste não criou. Rode o gate fake com `env -u SANKHYA_BASE_URL -u SANKHYA_USER -u SANKHYA_PASSWORD dotnet test ...`.
 - `Real` só lê. `RealEscrita` grava na `AD_TESTE` (ID, TEXTO, INTEIRO, AD_DECIMAL, AD_DATA, DATAHORA, HORA, ATIVO, SITUACAO). `RealNota` cria pedido (TGFCAB, `OBSERVACAO` começando com `TESTE-SANKHYAAPI-`) e contato do parceiro 4 (TGFCTT), e apaga tudo no fim.
 - Confira sobras depois: `./scripts/sondar-sankhya.sh sql "SELECT (SELECT COUNT(*) FROM AD_TESTE) A, (SELECT COUNT(*) FROM TGFCAB WHERE OBSERVACAO LIKE 'TESTE-SANKHYAAPI-%') P, (SELECT COUNT(*) FROM TGFCTT WHERE NOMECONTATO LIKE 'TESTE SANKHYAAPI%') C"`.
 - **Nunca** apague ou altere nota, parceiro ou registro que o teste não criou.
@@ -84,7 +86,7 @@ Comportamento do servidor Sankhya: [`docs/sankhya-protocolo.md`](../../../docs/s
 - executeQuery: teto de 5000 linhas, sem parâmetros, só SELECT. DDL é recusado, então não dá para criar trigger de teste.
 - Item de nota (TGFITE) não grava pelo CRUD genérico (status 0 sem mensagem). **Limite conhecido**, decidido com o usuário: não investigar mais sem pedido. Já descartado: falta de coluna do banco (falha igual com as 47 colunas de um item real). Pista não testada: `CODTPA` tem `requerido = S` no dicionário (TDDPCO) e é anulável no banco. Detalhes em `docs/sankhya-protocolo.md`, "Limite conhecido".
 - Campos obrigatórios: compare `TDDPCO` (`requerido`/`required`) com o `NOT NULL` do banco. Obrigatório no dicionário e anulável no banco não dá erro de banco e pode falhar sem mensagem.
-- Consulta na TGFITE com `GROUP BY` ou `WHERE ... IS NOT NULL` passa de minutos: amostre pela chave (`WHERE NUNOTA = ? AND SEQUENCIA = ?`). Para provocar as triggers do item, use **update inválido num item existente, restaurando o original** (`Triggers_do_item_de_nota_...`). `CACSP` não existe no `/mge`, e o `/mgecom` responde 302 nesta homologação.
+- Consulta na TGFITE com `GROUP BY` ou `WHERE ... IS NOT NULL` passa de minutos: amostre pela chave (`WHERE NUNOTA = ? AND SEQUENCIA = ?`). Para provocar as triggers do item, use **update inválido num item existente, restaurando o original** (`Triggers_do_item_de_nota_...`). `CACSP` não existe no `/mge`; vai no módulo com `mgeSession` (`mgecom@CACSP...`, `client.Notes`), conferido em outra homologação em 2026-12-11.
 - `NUMNOTA` é obrigatório no cabeçalho de nota (mande 0 em pedido).
 - Erro sem mensagem não é regra de negócio: o classificador devolve `Unknown` explicado.
 - A homologação às vezes fica lenta (uma exclusão passou de 100 s e concluiu depois). Antes de culpar o código, repita a operação isolada.

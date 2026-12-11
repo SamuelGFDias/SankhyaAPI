@@ -22,6 +22,7 @@
 | 6.0.1 | ⚠ timeout (do cliente ou HTTP 504) **não é mais repetido**, nem no login; no `Shared`, a sessão do timeout é descartada. Correção: SQL cru (`QueryRawAsync<T>` etc.) com modelo que tem `[Key]` voltou a funcionar, então contornos com modelo de linha separado podem sair. |
 | 6.1.0 | Aviso automático de índice faltando em exclusão lenta (`MissingIndexWarnings`, ligado; desligue se o log incomodar) e `client.Diagnostics.FindMissingForeignKeyIndexesAsync`. Não roda com sessão explícita aberta. |
 | 6.2.0 | `client.Session.BeginSessionAsync()` (`using SankhyaAPI.Client.Session;`): troque `LoginAsync` + `LogoutAsync` em `finally` por `await using`. |
+| 6.3.0 | Novos serviços: `client.Notes`, `client.Actions`, `client.Dictionary`, `client.Flow`, `client.Datasets`, relatórios (`ListAsync`, `GetParametersAsync`, `ListForRecordAsync`, `GenerateForRecordsAsync`) e `Sql.QueryWithParametersAsync`. ⚠ `status="2"` deixa de lançar (é sucesso com mensagem); relatório sem linhas vira `NotFound`; recusa de `CACSP`/faturamento/liberação vira `BusinessRule`. Quem gravava item de nota por contorno pode passar para `client.Notes.SaveItemAsync`. |
 | 6.2.1 | Só o pacote de testes: `WithLoginSequence` sem corrida em logins paralelos, `WithDelay(servico, atraso, linhas...)` e comentários XML. Nada muda no código de produção. |
 
 ## 5.x → 6.0 (quebra de API, sem camada de compatibilidade)

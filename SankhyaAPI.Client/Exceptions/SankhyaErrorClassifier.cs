@@ -21,6 +21,7 @@ internal static partial class SankhyaErrorClassifier
     private static readonly string[] Concurrency = ["situação de concorrência", "situacao de concorrencia"];
     private static readonly string[] NotConfigured = ["Necessario habilitar o parametro", "Necessário habilitar o parâmetro"];
     private static readonly string[] Auth = ["Usuário/Senha inválido", "Usuario/Senha invalido"];
+    private static readonly string[] ReportNoData = ["Nenhuma página a apresentar", "Nenhuma pagina a apresentar"];
 
     private static readonly string[] DuplicateKey =
     [
@@ -95,10 +96,17 @@ internal static partial class SankhyaErrorClassifier
         if (Is(tsErrorCode, InvalidValueCodes) || Has(message, InvalidValue)) return (SankhyaErrorKind.InvalidValue, field);
         if (Is(tsErrorCode, InvalidRequestCodes) || Has(message, InvalidRequest)) return (SankhyaErrorKind.InvalidRequest, field);
         if (OracleUserError().IsMatch(message)) return (SankhyaErrorKind.BusinessRule, field);
+        // Relatório sem linhas: "Nenhuma página a apresentar. Verifique o filtro e tente novamente."
+        if (tsErrorCode == "CORE_E02500" || Has(message, ReportNoData)) return (SankhyaErrorKind.NotFound, null);
 
         return serviceName switch
         {
-            ExecuteQuery => (SankhyaErrorKind.QueryFailed, field),
+            ExecuteQuery or "ExecQuerySP.execQuery" => (SankhyaErrorKind.QueryFailed, field),
+            // Serviços da Central de Notas, do faturamento e da liberação: recusa sem erro técnico é regra do Sankhya
+            // (TOP, numeração, estoque, limite) ou de personalização, com a mensagem pronta para o usuário.
+            _ when serviceName.StartsWith("CACSP.", StringComparison.Ordinal)
+                || serviceName.StartsWith("SelecaoDocumentoSP.", StringComparison.Ordinal)
+                || serviceName.StartsWith("LiberacaoLimitesSP.", StringComparison.Ordinal) => (SankhyaErrorKind.BusinessRule, field),
             // Gravação recusada sem erro técnico reconhecido: regra de negócio (trigger, evento, validação).
             "CRUDServiceProvider.saveRecord" or "CRUDServiceProvider.removeRecord" => (SankhyaErrorKind.BusinessRule, field),
             _ => (SankhyaErrorKind.Unknown, field)

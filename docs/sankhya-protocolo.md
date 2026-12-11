@@ -29,6 +29,8 @@ Ambiente sondado: Sankhya com SQL Server 2022. A URL e as credenciais ficam em `
 | **Logout:** `MobileLoginSP.logout` na mesma rota (`{base}/service.sbr`), com o mesmo cookie. Responde `status="1"` e encerra a sessão de fato | H/T |
 | Um logout em rota errada (`/mge/mge/...`) ou com cookie sem `JSESSIONID=` responde HTTP 200 e **não** encerra a sessão: falha silenciosa | H |
 | Atributo `status`: `1` = sucesso, `0` = erro, `3` = não autorizado (sessão expirada, encerrada ou inventada). Vale para XML e JSON | H/T |
+| `status="2"` = sucesso com mensagem: um botão de ação Java que chama `setMensagemRetorno` responde 2 com o texto em `statusMessage`. O pacote trata 2 como sucesso desde a 6.3.0 | H (2026-12-01, via sankhya-ai) |
+| **Serviços de outros módulos** ficam em `{raiz}/<modulo>/service.sbr`, ao lado do `/mge`, com a sessão do `/mge` no parâmetro `mgeSession=<jsessionid>` (as telas fazem assim). `CACSP` (Central de Notas) e `SelecaoDocumentoSP` (faturamento) só existem no `mgecom`; no `/mge` respondem "Nenhum provedor foi encontrado". O Flow fica no `workflow`. `LiberacaoLimitesSP` e `BaixaFinanceiroSP` ficam no `/mge`. O pacote aceita `modulo@Servico` no transporte | H (2026-12-11) |
 | Com `status="3"`, a mensagem é "Não autorizado." | H |
 | **Uma escrita com sessão morta não executa:** saveRecord e removeRecord voltam `status="3"` sem gravar nem apagar. Por isso, repetir depois de renovar a sessão é seguro | H |
 | `status="1"` pode vir acompanhado de `statusMessage` (aviso), e isso não é erro | H |
@@ -181,7 +183,7 @@ O insert de `ItemNota` pelo `CRUDServiceProvider.saveRecord` responde `status="0
 
 - **Não é falta de coluna do banco:** falha igual com as 47 colunas preenchidas copiadas de um item real, com `SEQUENCIA` explícita e só com as `NOT NULL` sem default do banco (`NUNOTA`, `SEQUENCIA`, `CODEMP`, `CODPROD`).
 - **Pista não testada:** no dicionário, `CODTPA` tem `requerido = S` (TDDPCO), mas no banco aceita nulo e é FK para `TGFTPA.CODTPA`. O item usado de modelo tinha `CODTPA` nulo, então a cópia não o incluiu. Um campo obrigatório no dicionário e anulável no banco é candidato a causar a falha silenciosa.
-- O serviço próprio de nota (`CACSP.incluirAlterarItemNota`) não existe no `/mge` desta homologação, e o `/mgecom` responde 302.
+- O serviço próprio de nota (`CACSP.incluirAlterarItemNota`) não existe no `/mge`; o `/mgecom` respondeu 302 nesta homologação quando chamado com o cookie. Com a sessão em `mgeSession` (seção 12), ele grava o item: é o caminho de `client.Notes` (6.3.0).
 - Update e leitura de item pela chave composta funcionam, e as triggers do item disparam no update (ver a tabela acima).
 
 O pacote não contorna esse caso. Ele lança `SankhyaException` com `Kind = Unknown` e uma mensagem explicando que a entidade pode exigir o serviço próprio.
@@ -299,3 +301,24 @@ Verificado criando e lendo registros de teste na homologação (`TESTE BI - CRIA
 | `ConfiguracaoMenuSP.getLocalizacaoLancador` devolve `nuControle`, `descricao`, `path` e `resourceID` de cada lançador do dashboard; a pasta "BI Móvel" é `nuControle` 4455 no `montarMenu` | H (2026-11-30) |
 | Período em gadget: um parâmetro `datePeriod`, referenciado como `:NOME.INI`/`:NOME.FIN`; com `required="false"` e `IS NULL OR`, o gadget abre sem pedir parâmetros. Parâmetro obrigatório sem valor abre o painel "Informe os parâmetros obrigatórios" | H (print, 2026-11-30) |
 | Título da grade aceita `<span style='color: …'>`, parâmetros (`:NOME.INI`) e variáveis locais (`$ID` de `<local-vars>`) | H (print, 2026-11-30) |
+
+## 12. Serviços além do CRUD (2026-12-11, homologação de outro ambiente)
+
+Formatos capturados das telas (Central de Notas e Portal de Vendas são Flex: os serviços saíram do `.swf` descompactado) e
+conferidos com o pacote (`client.Notes`, `Actions`, `Dictionary`, `Reports`, `Sql.QueryWithParametersAsync`): ciclo
+pedido → item (incluir, alterar, excluir) → cabeçalho → confirmar → faturar → dados da baixa → confirmar a nota →
+liberação → excluir a nota → cancelar o pedido, com os registros de teste removidos (o pedido cancelado fica na `TGFCAN`).
+Referência de cada chamada: `docs/api/` do repositório sankhya-ai.
+
+| Fato | Fonte |
+|---|---|
+| `CACSP.incluirNota` exige `TIPMOV` no cabeçalho (`CORE_E02670`) e não o deduz da TOP; o item exige `PERCDESC` ("O campo 'Perc. desconto' deve ser informado") | H |
+| `CACSP.incluirAlterarItemNota` exige `PERCDESC`, `VLRDESC` e `VLRTOT` (`CORE_E03235/6/8`) | H |
+| `CACSP.confirmarNota` responde `status="1"` também quando a confirmação fica presa numa liberação de limite: a nota continua `STATUSNOTA = 'A'` e a resposta traz `<avisos>` e `<liberacoes>`. Confirmação real só pelo `STATUSNOTA` | H |
+| `LiberacaoLimitesSP.liberarNegarLimites` com o usuário 0 (SUP) é recusado (`CORE_E03927`) | H |
+| `SelecaoDocumentoSP.faturar` exige `<notasComMoeda/>` e, conforme a TOP de destino, a série (`CORE_E02247`). A nota gerada nasce sem confirmar | H |
+| `CACSP.cancelarNota` tira a nota da `TGFCAB` e grava na `TGFCAN`; `CACSP.excluirNotas` apaga nota não confirmada com o financeiro e devolve o pedido de origem a pendente | H |
+| `ExecQuerySP.execQuery` aceita `?` com `<param type value>` (`I`, `S`, `D` `dd/MM/yyyy`, `IN`); erro de SQL vem com `status="1"` e `<queryExecResult ERRO="..."/>` no corpo | H |
+| `VisualizadorRelatorios.visualizarRelatorio` por registro: em XML, `<parametrosPK><parametro nome="PK_NUNOTA" tipo="I" valor="..."/></parametrosPK>` e um `<othersPks><pk nome tipo valor/></othersPks>` por registro. Com `<othersPks><pk><parametro .../></pk></othersPks>` o servidor responde "Erro interno (NPE)". Sem linhas: `CORE_E02500` "Nenhuma página a apresentar" | H |
+| Baixa de título (`BaixaFinanceiroSP.baixarTitulo`) não foi reproduzida: a tela usa uma conversação (`conversationId`) e a chamada direta respondeu `status="0"` sem mensagem. `montaDadosBaixa` (leitura) funciona | H |
+

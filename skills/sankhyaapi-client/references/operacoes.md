@@ -114,6 +114,46 @@ app.MapGet("/pedidos/{nunota:long}/espelho", async (long nunota, ISankhyaReports
 });
 ```
 
+Outros (6.3.0+): `ListAsync(termo)` (TSIRFE), `GetParametersAsync(nurfe)` (o que a tela pede; também valida sub-relatórios), `ListForRecordAsync(entidade, chave)` (relatórios da tela para o registro) e `GenerateForRecordsAsync(nurfe, [[new ReportKeyParameter("NUNOTA", "I", "123")]])`. Relatório sem linhas lança `Kind = NotFound`.
+
+## Notas e pedidos (`ISankhyaNotes`, 6.3.0+)
+
+Serviços da Central de Notas (módulo `mgecom`), com as regras da tela. Campos por nome (`TGFCAB`/`TGFITE`) num dicionário; datas em `DateOnly`.
+
+```csharp
+long nunota = await notas.CreateAsync(cabecalho, [item], cancellationToken: ct);   // TIPMOV vem da TOP
+int seq = await notas.SaveItemAsync(nunota, item2, cancellationToken: ct);          // sem sequence = inclui
+SankhyaNoteConfirmation c = await notas.ConfirmAsync(nunota, ct);
+if (!c.Confirmed) { /* c.PendingReleases: liberação de limite; outro usuário decide (DecideReleaseAsync) */ }
+SankhyaInvoiceResult f = await notas.InvoiceAsync([nunota], new SankhyaInvoiceRequest(topDestino, hoje, Series: "1"), ct);
+await notas.DeleteAsync([f.Notes[0]], ct);           // não confirmada: permanente, pedido volta a pendente
+await notas.CancelAsync([nunota], "motivo", ct);     // confirmada: vai para TGFCAN (NF-e autorizada: SEFAZ)
+```
+
+- Nenhuma operação de nota é repetida em falha de transporte; um timeout pode ter gravado. Confira no banco antes de repetir.
+- Recusa de regra (TOP com numeração manual sem `NUMNOTA`, local sem permissão, estoque) chega como `SankhyaBusinessRuleException` com a mensagem do Sankhya.
+- A baixa de título não está no pacote; `GetSettlementDataAsync` só lê o que a tela de baixa preenche.
+
+## Botões de ação (`ISankhyaActions`, 6.3.0+)
+
+`ListAsync(entidade)` lista os botões (`Id`, `Type`, `Parameters`). `ExecuteJavaAsync(id, request)` roda um botão Java (`RJ`) e devolve `SankhyaActionResult`: `Completed`/`Message` (sucesso; `Message` é o `setMensagemRetorno`), `Error` (sem exceção; `Message` sem o prefixo "Regra Personalizada", `Routine`) ou `Confirmation` (responda em `request.Confirmations[seq] = true` e execute de novo). A mensagem pode ter HTML com dado de usuário: mostre como texto. Mande só a chave nas linhas (o Java lê o resto do banco).
+
+## Dicionário (`ISankhyaDictionary`, 6.3.0+)
+
+`GetTableAsync("TGFCAB")` (entidades, com o nome do CRUD, e campos), `GetOptionsAsync("TGFCAB", "STATUSNOTA")` (valor → texto), `SearchTablesAsync("parceiro")`.
+
+## Consulta com parâmetros (6.3.0+)
+
+`sql.QueryWithParametersAsync("SELECT ... WHERE CODPARC = ? AND DTNEG >= ?", [SankhyaQueryParameter.Integer(10), SankhyaQueryParameter.Date(dia)])`: binds de verdade, sem teto de 5000 linhas, valores em texto. Só SELECT/WITH. Prefira a `SankhyaSql` interpolada quando quiser mapear para um modelo.
+
+## Sankhya Flow (`ISankhyaFlow`, 6.3.0+)
+
+`StartProcessAsync(codprn, valores)` → `ProcessInstanceId` e `NextTask`; `AssignTaskAsync(tarefa)` (pegar, quando é candidato), `SaveTaskFormAsync(tarefa, valores)`, `FinishTaskAsync(tarefa)` (próxima tarefa ou `null`), `CancelRequestAsync(instancia, observação, codusu)` (só quem abriu). O processo precisa estar publicado.
+
+## Datasets e upload (`ISankhyaDatasets`, 6.3.0+)
+
+`SaveAsync(new SankhyaDatasetSave(entidade, dataSetId, campos, registros))` e `RemoveAsync(entidade, chaves)` gravam pelo mecanismo das telas, para o que o CRUD genérico não grava. `UploadToSessionAsync(chave, bytes, nome)` guarda um arquivo na sessão para o próximo `save` com `$file.session.key{chave}`: use dentro de `BeginSessionAsync` e confira o resultado no banco.
+
 ## Sessão
 
 - `Shared` (padrão): pool de até `MaxSessions` sessões reaproveitadas, uma operação por vez em cada. Sessão expirada é renovada e a operação repetida uma vez, o que é seguro: com status 3 o servidor não executou nada. O logout acontece no `DisposeAsync`.
@@ -144,6 +184,8 @@ Para chamar um serviço de **dados** do `service.sbr` que o pacote não encapsul
 SankhyaXmlResponse r = await sankhya.Session.ExecuteAsync((id, ct) =>
     sankhya.Transport.SendXmlAsync("Servico.metodo", [new XElement("campo", "valor")], id, idempotent: false, ct));
 ```
+
+Serviço de outro módulo vai com o prefixo (6.3.0+): `"mgecom@CACSP.confirmarNota"`, `"workflow@ListaTarefaSP.finishTask"` (sem ele: "Nenhum provedor foi encontrado"). `status="2"` é sucesso com mensagem (`r.Message`).
 
 ## Exclusão lenta e índices
 
