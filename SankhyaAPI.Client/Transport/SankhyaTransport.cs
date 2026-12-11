@@ -153,6 +153,12 @@ internal interface ISankhyaTransportExtras
     /// <c>$file.session.key{chave}</c>.
     /// </summary>
     Task UploadAsync(string sessionKey, ReadOnlyMemory<byte> content, string fileName, bool asFileItem, string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// GET (sem <paramref name="content"/>) ou POST numa página <c>.mge</c> da sessão (por exemplo <c>uploadAnexo.mge</c>);
+    /// devolve o HTML no charset da resposta.
+    /// </summary>
+    Task<string> SendPageAsync(string relativePath, HttpContent? content, string sessionId, CancellationToken cancellationToken);
 }
 
 internal sealed class SankhyaTransport : ISankhyaTransport, ISankhyaTransportExtras
@@ -278,10 +284,8 @@ internal sealed class SankhyaTransport : ISankhyaTransport, ISankhyaTransportExt
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         string path = $"sessionUpload.mge?sessionkey={Uri.EscapeDataString(sessionKey)}" + (asFileItem ? "&fitem=S&salvar=S&useCache=N" : "");
 
-        using var form = new MultipartFormDataContent();
-        var file = new ReadOnlyMemoryContent(content);
-        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
-        form.Add(file, "arquivo", fileName);
+        // O servidor lê o nome do arquivo em ISO-8859-1 (em UTF-8, "olá.txt" vira "olÃ¡.txt").
+        using HttpContent form = SankhyaMultipart.Create(Array.Empty<KeyValuePair<string, string>>(), "arquivo", fileName, content);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = form };
         request.Headers.Add("Cookie", $"JSESSIONID={sessionId}");
@@ -298,6 +302,29 @@ internal sealed class SankhyaTransport : ISankhyaTransport, ISankhyaTransportExt
         } catch (HttpRequestException ex)
         {
             throw new SankhyaTransportException(ex.Message, SankhyaErrorKind.Unavailable, "sessionUpload.mge", ex, ex.StatusCode);
+        }
+    }
+
+    public async Task<string> SendPageAsync(string relativePath, HttpContent? content, string sessionId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        using var request = new HttpRequestMessage(content == null ? HttpMethod.Get : HttpMethod.Post, relativePath) { Content = content };
+        request.Headers.Add("Cookie", $"JSESSIONID={sessionId}");
+        string page = relativePath.Split('?')[0];
+
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_options.Timeout);
+        try
+        {
+            using HttpResponseMessage response = await _http.SendAsync(request, timeout.Token);
+            EnsureHttpSuccess(response, page);
+            return await response.Content.ReadAsStringAsync(timeout.Token);
+        } catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new SankhyaTransportException($"Tempo esgotado em {page}.", SankhyaErrorKind.Timeout, page, ex);
+        } catch (HttpRequestException ex)
+        {
+            throw new SankhyaTransportException(ex.Message, SankhyaErrorKind.Unavailable, page, ex, ex.StatusCode);
         }
     }
 

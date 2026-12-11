@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.4.0
+
+### Novidades
+
+- **`client.Attachments` (`ISankhyaAttachments`): anexos de registros**, nos dois mecanismos do Sankhya, verificados na homologação: a aba Anexos da nota/pedido e da Ordem de Serviço (`TSIATA`: `uploadAnexo.mge`, `Attach.load/save/remove`, `AnexosSP.carregaAnexo`) e o clipe "Anexos do Sistema" das demais telas (`TSIANX`: `sessionUpload.mge` com `fitem`, `AnexoSistemaSP.salvar/baixar/excluir`). `AddFileAsync`, `AddLinkAsync`, `ListAsync`, `DownloadAsync` e `RemoveAsync`; o alvo vem de `SankhyaAttachmentTarget` (`Note`, `ServiceOrder`, `Record`, `Entity`, `Financial`, `NoteItem`, `Contract`). Registrado no `AddSankhya`.
+- **`SankhyaAPI.Client.Testing`:** `WithAttachmentUploadPage` (página `uploadAnexo.mge`, com ou sem recusa) e `WithFileDownload` (`visualizadorArquivos.mge` por chave).
+
+### Mudanças de comportamento
+
+- ⚠ **`Datasets.UploadToSessionAsync` manda o multipart em ISO-8859-1**, como o servidor lê. Antes, um nome de arquivo acentuado ia codificado (`=?utf-8?B?...?=`) e era gravado assim; caractere fora do ISO-8859-1 agora vira `?`.
+
 ## 6.3.0
 
 ### Novidades

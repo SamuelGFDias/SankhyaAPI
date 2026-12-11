@@ -322,3 +322,18 @@ Referência de cada chamada: `docs/api/` do repositório sankhya-ai.
 | `VisualizadorRelatorios.visualizarRelatorio` por registro: em XML, `<parametrosPK><parametro nome="PK_NUNOTA" tipo="I" valor="..."/></parametrosPK>` e um `<othersPks><pk nome tipo valor/></othersPks>` por registro. Com `<othersPks><pk><parametro .../></pk></othersPks>` o servidor responde "Erro interno (NPE)". Sem linhas: `CORE_E02500` "Nenhuma página a apresentar" | H |
 | Baixa de título (`BaixaFinanceiroSP.baixarTitulo`) não foi reproduzida: a tela usa uma conversação (`conversationId`) e a chamada direta respondeu `status="0"` sem mensagem. `montaDadosBaixa` (leitura) funciona | H |
 
+## 13. Anexos de registros (2026-12-11, homologação de outro ambiente)
+
+Dois mecanismos, conforme a tela; conferidos com o pacote (`client.Attachments`) em nota, OS, item da nota e financeiro,
+num registro inexistente e num pedido de teste criado e excluído. Referência: `docs/api/Attach.md`,
+`uploadAnexo.mge.md`, `AnexosSP.carregaAnexo.md` e `AnexoSistemaSP.salvar.md` do repositório sankhya-ai.
+
+| Fato | Fonte |
+|---|---|
+| Aba Anexos = `TSIATA` (entidade `Anexo`), chave `CODATA + TIPO + DESCRICAO + SEQUENCIA + SEQUENCIAPR`. `TIPO N` = nota/pedido (`CODATA = NUNOTA`), `W` = Ordem de Serviço (`NUMOS`), `I` = configuração de impressora. O arquivo fica em `CONTEUDO` | H |
+| Arquivo na aba: `GET uploadAnexo.mge?acao=carregar&codata&sequencia&tipo` guarda o registro **na sessão**; `POST uploadAnexo.mge?acao=salvar&isEdit=false` (multipart `descricao` + `conteudo`) grava no último carregado. Resposta HTML 200; erro em `<span class="uploadAnexo-error">` (descrição repetida, sem descrição, arquivo vazio) | H |
+| `mge@Attach.load` (`criteria{codata,sequencia,tipoAnexo}`), `Attach.save` (link: `anexo{...,link,ehInclusao,ehArquivoRepositorio}`), `Attach.remove` (`anexo{codata,sequencia,tipo,descricao}`); baixar: `mge@AnexosSP.carregaAnexo` (`attach{entityName,contentField,nameField,pk}`) → `chaveAnexo.valor` → `visualizadorArquivos.mge` | H |
+| Clipe = "Anexos do Sistema", `TSIANX` (entidade `AnexoSistema`), ligado por `PKREGISTRO = <chave1>_<chave2>_<Instância>`; arquivo no repositório do servidor (`CHAVEARQUIVO`) | H |
+| Arquivo no clipe: `sessionUpload.mge?sessionkey=ANEXO_SISTEMA_<Instância>_<pk>&fitem=S&salvar=S&useCache=N` e `mge@AnexoSistemaSP.salvar` (`params{pkEntity,keySession,nameEntity,description,typeAcess ALL,typeApres GLO,nameAttach,link,fileSelect}`) → `chave.valor` = `NUATTACH`. Sem `fitem`: "[B cannot be cast to ...FileItem". Baixar/excluir: `AnexoSistemaSP.baixar`/`excluir` com `nuAttach, pkEntity, nameEntity, nameAttach, keyAttach` | H |
+| Os uploads multipart leem texto e nome do arquivo em **ISO-8859-1**: em UTF-8, "Comprovação" vira "ComprovaÃ§Ã£o" | H |
+| Nenhum dos serviços confere se o registro existe. Excluir a nota (`CACSP.excluirNotas`) apaga os anexos dela nas duas tabelas | H |

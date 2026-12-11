@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SankhyaAPI.Client.Actions;
 using SankhyaAPI.Client.Configuration;
+using SankhyaAPI.Client.Attachments;
 using SankhyaAPI.Client.Datasets;
 using SankhyaAPI.Client.Dictionary;
 using SankhyaAPI.Client.Flow;
@@ -46,6 +47,7 @@ public sealed class SankhyaClient : IAsyncDisposable
         Notes = new SankhyaNotes(transport, session, Sql);
         Flow = new SankhyaFlow(transport, session);
         Datasets = new SankhyaDatasets(transport, session);
+        Attachments = new SankhyaAttachments(transport, session);
         _diagnostics = new SankhyaDiagnostics(Sql, options, diagnosticsLogger, session is SankhyaSession s ? () => s.HasExplicitSession : null);
         _options = options;
         _ownedHttpClient = ownedHttpClient;
@@ -94,6 +96,11 @@ public sealed class SankhyaClient : IAsyncDisposable
     public ISankhyaDatasets Datasets { get; }
 
     /// <summary>
+    /// Anexos de registros: a aba Anexos da nota e da OS (<c>TSIATA</c>) e o clipe das demais telas (<c>TSIANX</c>).
+    /// </summary>
+    public ISankhyaAttachments Attachments { get; }
+
+    /// <summary>
     /// Diagnósticos de desempenho (índices que faltam). O aviso automático em exclusão lenta é controlado por
     /// <see cref="SankhyaClientOptions.MissingIndexWarnings"/>.
     /// </summary>
@@ -140,7 +147,7 @@ public static class SankhyaServiceCollectionExtensions
     /// <c>IHttpClientFactory</c> (sem cookies), sessão (singleton), <see cref="ISankhyaSql"/>,
     /// <see cref="ISankhyaReports"/>, <see cref="ISankhyaDiagnostics"/>, <see cref="ISankhyaActions"/>,
     /// <see cref="ISankhyaDictionary"/>, <see cref="ISankhyaNotes"/>, <see cref="ISankhyaFlow"/>,
-    /// <see cref="ISankhyaDatasets"/> e <see cref="SankhyaClient"/>.
+    /// <see cref="ISankhyaDatasets"/>, <see cref="ISankhyaAttachments"/> e <see cref="SankhyaClient"/>.
     /// </summary>
     /// <example>
     /// <code>
@@ -182,6 +189,7 @@ public static class SankhyaServiceCollectionExtensions
         services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Notes);
         services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Flow);
         services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Datasets);
+        services.TryAddSingleton(sp => sp.GetRequiredService<SankhyaClient>().Attachments);
 
         return new SankhyaBuilder(services);
     }

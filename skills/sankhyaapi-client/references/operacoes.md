@@ -154,6 +154,10 @@ await notas.CancelAsync([nunota], "motivo", ct);     // confirmada: vai para TGF
 
 `SaveAsync(new SankhyaDatasetSave(entidade, dataSetId, campos, registros))` e `RemoveAsync(entidade, chaves)` gravam pelo mecanismo das telas, para o que o CRUD genérico não grava. `UploadToSessionAsync(chave, bytes, nome)` guarda um arquivo na sessão para o próximo `save` com `$file.session.key{chave}`: use dentro de `BeginSessionAsync` e confira o resultado no banco.
 
+## Anexos (`ISankhyaAttachments`, 6.4.0+)
+
+`AddFileAsync(alvo, nome, bytes, descrição)`, `AddLinkAsync(alvo, url, descrição)`, `ListAsync(alvo)`, `DownloadAsync(anexo)` e `RemoveAsync(anexo)`. O alvo escolhe o mecanismo: `SankhyaAttachmentTarget.Note(nunota)` e `ServiceOrder(numos)` vão para a aba Anexos (`TSIATA`); `Entity("Entidade", chave...)`, `Financial`, `NoteItem` e `Contract` vão para o clipe "Anexos do Sistema" (`TSIANX`). Para saber qual uma tela usa, veja se ela mostra a aba Anexos (nota, OS) ou o clipe. Cada operação roda numa sessão só, então funciona no pool (`Shared`), sem sessão explícita. O Sankhya não confere se o registro existe: valide antes. Na aba Anexos a descrição é única no registro (até 50; repetida dá `DuplicateKey`).
+
 ## Sessão
 
 - `Shared` (padrão): pool de até `MaxSessions` sessões reaproveitadas, uma operação por vez em cada. Sessão expirada é renovada e a operação repetida uma vez, o que é seguro: com status 3 o servidor não executou nada. O logout acontece no `DisposeAsync`.
