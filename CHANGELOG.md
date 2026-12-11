@@ -1,5 +1,28 @@
 # Changelog
 
+## 6.3.0
+
+### Novidades
+
+Serviços do Sankhya além do CRUD, com os corpos verificados na homologação (capturados das telas e documentados no repositório do agente sankhya-ai, `docs/api/`):
+
+- **`client.Notes` (`ISankhyaNotes`): notas e pedidos pela Central de Notas** (`CACSP`, módulo `mgecom`): `CreateAsync` (cabeçalho e itens numa chamada; `TIPMOV` lido da TOP), `UpdateHeaderAsync`, `SaveItemAsync` (inclui ou altera item, que o CRUD genérico não grava), `DeleteItemsAsync`, `ConfirmAsync` (com `Confirmed` lido do `STATUSNOTA`, avisos e liberações pendentes, porque o servidor responde sucesso também quando a confirmação fica presa numa liberação), `InvoiceAsync` (faturamento do Portal de Vendas/Compras), `DeleteAsync`, `CancelAsync`, `DecideReleaseAsync` (Liberação de Limites) e `GetSettlementDataAsync` (dados da tela de baixa).
+- **`client.Actions` (`ISankhyaActions`): botões de ação.** `ListAsync` (botões da entidade, com os parâmetros que pedem) e `ExecuteJavaAsync` (rotina Java pelo código do botão, com parâmetros tipados, linhas, mestre e respostas a confirmações). Erro da rotina volta em `SankhyaActionResult.Kind = Error`, sem exceção.
+- **`client.Dictionary` (`ISankhyaDictionary`): dicionário de dados.** Tabelas (`TDDTAB`), entidades (`TDDINS`), campos (`TDDCAM`) e opções de lista (`TDDOPC`).
+- **`client.Flow` (`ISankhyaFlow`): Sankhya Flow em execução** (módulo `workflow`): iniciar processo, pegar/deixar tarefa, gravar o formulário da tarefa, concluir e cancelar solicitação.
+- **`client.Datasets` (`ISankhyaDatasets`):** `DatasetSP.save`/`removeRecord` (gravação das telas) e upload de arquivo para a sessão (`sessionUpload.mge`).
+- **Relatórios:** `Reports.ListAsync` (`TSIRFE`), `GetParametersAsync` (`requisitarParametros`), `ListForRecordAsync` (relatórios da tela para um registro) e `GenerateForRecordsAsync` (impressão a partir de registros, com `PK_<CAMPO>`).
+- **`Sql.QueryWithParametersAsync`:** consulta com parâmetros de verdade (`?`) pelo `ExecQuerySP.execQuery`, sem o teto de 5000 linhas. Só `SELECT`/`WITH`.
+- **Transporte:** `SendXmlAsync`/`SendJsonAsync` aceitam o prefixo de módulo (`mgecom@CACSP.confirmarNota`, `workflow@ListaTarefaSP.finishTask`) e chamam `/<modulo>/service.sbr` com a sessão em `mgeSession`. No JSON, o `tsError.tsErrorCode` passa a chegar à exceção.
+- Os novos serviços ficam registrados no `AddSankhya` (`ISankhyaActions`, `ISankhyaDictionary`, `ISankhyaNotes`, `ISankhyaFlow`, `ISankhyaDatasets`).
+- **`SankhyaAPI.Client.Testing`:** `WithModuleXml`, `WithJson` (com módulo, `statusMessage` e propriedades extras, como `clientEvents`) e `WithSessionUpload`.
+
+### Mudanças de comportamento
+
+- ⚠ **`status="2"` é sucesso com mensagem.** Antes, qualquer status diferente de 1 virava `SankhyaException`. O Sankhya usa 2 para "terminou, com mensagem" (por exemplo, `setMensagemRetorno` num botão de ação Java). A mensagem fica em `SankhyaXmlResponse.Message` (XML) e no `statusMessage` do documento (JSON).
+- ⚠ **Classificação de erros:** relatório sem linhas ("Nenhuma página a apresentar", `CORE_E02500`) passa a `NotFound`; recusa sem erro técnico de `CACSP`, `SelecaoDocumentoSP` e `LiberacaoLimitesSP` passa a `BusinessRule` (antes, `Unknown`).
+- `ISankhyaReports` e `ISankhyaSql` ganharam membros com implementação padrão (lançam `NotSupportedException`), para não quebrar quem implementa as interfaces.
+
 ## 6.2.1
 
 ### Correções

@@ -42,6 +42,10 @@ public class UsuariosTests
 - `WithQuery(...)` e `WithQueryError(mensagem)`: respostas do `executeQuery`.
 - `WithSessionExpiredOnce(servico, linhas)`: sessão expirada na primeira chamada e sucesso depois.
 - `WithDelay(servico, atraso)`: resposta atrasada, para testar cancelamento e timeout.
+- `WithModuleXml(modulo, servico, corpo)`: serviço de módulo (`mgecom`, `workflow`), que o cliente chama em `/<modulo>/service.sbr`.
+- `WithJson(servico, responseBody, status, statusMessage, modulo, extraJson)`: resposta JSON de qualquer serviço (botões de ação, relatórios, Flow, datasets), inclusive `clientEvents`.
+- `WithRawXml(servico, conteudo)`: resposta XML com o conteúdo informado (por exemplo, o `ExecQuerySP.execQuery`).
+- `WithSessionUpload()`: aceita o `sessionUpload.mge`.
 - `Calls(servico)` e `AllCalls`: requisições recebidas, para conferir o que o cliente enviou.
 - `CreateClient(modo, maxRetries)`: cliente apontando para o servidor fake.
 

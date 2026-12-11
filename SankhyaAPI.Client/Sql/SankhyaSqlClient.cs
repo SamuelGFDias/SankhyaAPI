@@ -40,6 +40,38 @@ public interface ISankhyaSql
     /// <param name="pageSize">Linhas por chamada, até 5000.</param>
     /// <exception cref="ArgumentException">O SQL tem <c>ORDER BY</c> próprio (o SQL Server o recusa dentro da subconsulta): passe a ordenação em <paramref name="orderBy"/>.</exception>
     IAsyncEnumerable<T> QueryPagedAsync<T>(SankhyaSql sql, string orderBy, int pageSize = 1000, CancellationToken cancellationToken = default) where T : class, new();
+
+    /// <summary>
+    /// Consulta com parâmetros de verdade (<c>?</c> no SQL, um <see cref="SankhyaQueryParameter"/> por <c>?</c>, na ordem) pelo
+    /// <c>ExecQuerySP.execQuery</c>, o serviço dos componentes de BI. Sem o teto de 5000 linhas do executeQuery. Cada linha
+    /// vem como coluna → texto, no formato do serviço (decimal com a escala da coluna, data e hora
+    /// <c>yyyy-MM-dd HH:mm:ss.f</c>, nulo como <c>null</c>). Só <c>SELECT</c>/<c>WITH</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">O SQL não começa com SELECT ou WITH.</exception>
+    /// <exception cref="Exceptions.SankhyaException">Erro no SQL (o serviço responde status 1 com o erro no corpo; o pacote o converte).</exception>
+    Task<List<Dictionary<string, string?>>> QueryWithParametersAsync(
+        string sql,
+        IEnumerable<SankhyaQueryParameter> parameters,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Esta implementação de ISankhyaSql não oferece consulta com parâmetros.");
+}
+
+/// <summary>
+/// Parâmetro de <see cref="ISankhyaSql.QueryWithParametersAsync"/>. Tipos do serviço: <c>I</c> inteiro, <c>S</c> texto,
+/// <c>D</c> data (<c>dd/MM/yyyy</c>), <c>IN</c> lista de inteiros (<c>1,2,3</c>).
+/// </summary>
+public sealed record SankhyaQueryParameter(string Type, string Value)
+{
+    public static SankhyaQueryParameter Integer(long value) => new("I", value.ToString(CultureInfo.InvariantCulture));
+
+    public static SankhyaQueryParameter Text(string value) => new("S", value ?? throw new ArgumentNullException(nameof(value)));
+
+    public static SankhyaQueryParameter Date(DateOnly value) => new("D", value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+
+    public static SankhyaQueryParameter Date(DateTime value) => new("D", value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+
+    public static SankhyaQueryParameter In(IEnumerable<long> values) =>
+        new("IN", string.Join(",", values.Select(v => v.ToString(CultureInfo.InvariantCulture))));
 }
 
 /// <summary>
@@ -153,6 +185,40 @@ internal sealed partial class SankhyaSqlClient(ISankhyaTransport transport, ISan
         return rows.EnumerateArray()
                    .Select(row => columns.ToDictionary(c => c.Name, c => AsClr(row[c.Index])))
                    .ToList();
+    }
+
+    public Task<List<Dictionary<string, string?>>> QueryWithParametersAsync(
+        string sql,
+        IEnumerable<SankhyaQueryParameter> parameters,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(parameters);
+        string start = sql.TrimStart().Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0];
+        if (!start.Equals("SELECT", StringComparison.OrdinalIgnoreCase) && !start.Equals("WITH", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A consulta com parâmetros aceita só SELECT ou WITH.", nameof(sql));
+
+        var body = new System.Xml.Linq.XElement("querydata",
+            new System.Xml.Linq.XAttribute("query", sql),
+            new System.Xml.Linq.XElement("config", new System.Xml.Linq.XAttribute("name", "maxRows"), new System.Xml.Linq.XAttribute("value", "-1")),
+            parameters.Select(p => new System.Xml.Linq.XElement("param", new System.Xml.Linq.XAttribute("type", p.Type), new System.Xml.Linq.XAttribute("value", p.Value))));
+
+        return session.ExecuteAsync(async (id, ct) =>
+        {
+            SankhyaXmlResponse response = await transport.SendXmlAsync(SankhyaServices.ExecQuery, [body], id, idempotent: true, ct);
+            System.Xml.Linq.XElement? result = response.ResponseBody;
+            // Erro de SQL vem com status 1 e o texto em queryExecResult/@ERRO.
+            string? error = result?.Element("queryExecResult")?.Attribute("ERRO")?.Value;
+            if (!string.IsNullOrEmpty(error))
+                throw Exceptions.SankhyaErrorClassifier.Create(SankhyaServices.ExecQuery, "0", error, null);
+
+            List<string> columns = result?.Element("metadata")?.Elements("column").Select(c => c.Attribute("name")?.Value ?? "").ToList() ?? [];
+            return result?.Element("entity")?.Elements("line").Select(line =>
+            {
+                var values = line.Elements("column").ToDictionary(c => c.Attribute("name")?.Value ?? "", c => c.Attribute("value")?.Value, StringComparer.OrdinalIgnoreCase);
+                return columns.ToDictionary(c => c, c => values.GetValueOrDefault(c), StringComparer.OrdinalIgnoreCase);
+            }).ToList() ?? [];
+        }, cancellationToken);
     }
 
     private Task<JsonDocument> ExecuteAsync(string sql, int? maxRows, CancellationToken cancellationToken) =>

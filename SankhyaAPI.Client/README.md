@@ -22,6 +22,11 @@ Biblioteca .NET para integração com o ERP Sankhya: CRUD de entidades, consulta
 - [Consultas](#consultas)
 - [SQL cru](#sql-cru)
 - [Relatórios](#relatórios)
+- [Notas e pedidos](#notas-e-pedidos)
+- [Botões de ação](#botões-de-ação)
+- [Dicionário de dados](#dicionário-de-dados)
+- [Sankhya Flow](#sankhya-flow)
+- [Datasets e upload de arquivo](#datasets-e-upload-de-arquivo)
 - [Erros](#erros)
 - [Observabilidade](#observabilidade)
 - [Resiliência](#resiliência)
@@ -177,6 +182,8 @@ SankhyaXmlResponse resposta = await sankhya.Session.ExecuteAsync(
     (id, token) => sankhya.Transport.SendXmlAsync(SankhyaServices.LoadRecords, corpo, id, idempotent: true, token),
     ct);
 ```
+
+Serviços que não ficam no `/mge` vão com o prefixo do módulo: `"mgecom@CACSP.confirmarNota"` (Central de Notas, faturamento) ou `"workflow@ListaTarefaSP.finishTask"` (Sankhya Flow). O transporte chama `/<modulo>/service.sbr`, ao lado do `/mge`, com a sessão em `mgeSession`, como as telas fazem. Sem o prefixo, esses serviços respondem "Nenhum provedor foi encontrado". `status="2"` é sucesso com mensagem (por exemplo, `setMensagemRetorno` de um botão de ação), e a mensagem fica em `SankhyaXmlResponse.Message`.
 
 ## Mapeamento
 
@@ -501,6 +508,137 @@ await arquivo.Content.CopyToAsync(destino, ct);
 ```
 
 `SankhyaReportFile` traz `Content` (um `Stream`), `ContentType`, `Format`, `CanExport` e `CanSendByEmail`. O conteúdo é copiado para a memória antes de ser devolvido, e o descarte do objeto libera essa memória.
+
+Relatório sem linhas lança `SankhyaException` com `Kind = NotFound` ("Nenhuma página a apresentar").
+
+```csharp
+IReadOnlyList<SankhyaReportInfo> relatorios = await sankhya.Reports.ListAsync("pedido", ct);         // TSIRFE
+IReadOnlyList<SankhyaReportParameterInfo> pede = await sankhya.Reports.GetParametersAsync(473, ct); // o que a tela pede
+
+// Relatórios que a tela oferece para um registro e a impressão a partir dele (PK_<CAMPO>, um bloco por registro)
+IReadOnlyList<SankhyaRecordReport> daTela = await sankhya.Reports.ListForRecordAsync(
+    "CabecalhoNota", new Dictionary<string, object?> { ["NUNOTA"] = 12345 }, cancellationToken: ct);
+await using SankhyaReportFile pedido = await sankhya.Reports.GenerateForRecordsAsync(
+    daTela[0].Code, [[new ReportKeyParameter("NUNOTA", "I", "12345")]], cancellationToken: ct);
+```
+
+`GetParametersAsync` também valida a estrutura do relatório (sub-relatório sem arquivo, dois principais).
+
+## Notas e pedidos
+
+`sankhya.Notes` usa os serviços da Central de Notas (`CACSP`, módulo `mgecom`) e do Portal de Vendas/Compras, com as regras da tela: TOP, impostos, totais, numeração, estoque e financeiro. O CRUD genérico não grava item de nota; estes serviços gravam. Campos vão por nome (`TGFCAB`/`TGFITE`), com datas em `DateOnly`/`DateTime`. Nenhuma dessas operações é repetida em falha de transporte.
+
+```csharp
+using SankhyaAPI.Client.Notes;
+
+long pedido = await sankhya.Notes.CreateAsync(
+    new Dictionary<string, object?> { ["CODEMP"] = 1, ["CODPARC"] = 10, ["CODTIPOPER"] = 1000, ["CODTIPVENDA"] = 10, ["DTNEG"] = hoje },
+    [new Dictionary<string, object?> { ["CODPROD"] = 50, ["QTDNEG"] = 2, ["CODLOCALORIG"] = 101, ["CODVOL"] = "UN", ["VLRUNIT"] = 10m }],
+    cancellationToken: ct);                                   // TIPMOV vem da TOP; PERCDESC 0 quando falta
+
+int seq = await sankhya.Notes.SaveItemAsync(pedido, new Dictionary<string, object?> { ["CODPROD"] = 50, ["QTDNEG"] = 1, ["VLRUNIT"] = 5m }, cancellationToken: ct);
+await sankhya.Notes.SaveItemAsync(pedido, new Dictionary<string, object?> { ["QTDNEG"] = 3 }, sequence: seq, cancellationToken: ct);
+await sankhya.Notes.DeleteItemsAsync(pedido, [seq], ct);
+await sankhya.Notes.UpdateHeaderAsync(pedido, new Dictionary<string, object?> { ["OBSERVACAO"] = "..." }, ct);
+
+SankhyaNoteConfirmation confirmacao = await sankhya.Notes.ConfirmAsync(pedido, ct);
+if (!confirmacao.Confirmed)
+{
+    // Status 1 não garante a confirmação: com liberação de limite pendente, a nota continua "A".
+    foreach (SankhyaPendingRelease lib in confirmacao.PendingReleases) { /* evento, valor, liberador */ }
+}
+
+SankhyaInvoiceResult faturado = await sankhya.Notes.InvoiceAsync([pedido], new SankhyaInvoiceRequest(OperationType: 1100, hoje, Series: "1"), ct);
+```
+
+| Método | Serviço | Observação |
+|---|---|---|
+| `CreateAsync` | `CACSP.incluirNota` | cabeçalho e itens numa chamada; devolve o NUNOTA |
+| `UpdateHeaderAsync` | `CACSP.incluirAlterarCabecalhoNota` | altera e recalcula |
+| `SaveItemAsync` | `CACSP.incluirAlterarItemNota` | inclui (sem sequência) ou altera; preenche `PERCDESC`, `VLRDESC` e `VLRTOT` quando faltam |
+| `DeleteItemsAsync` | `CACSP.excluirItemNota` | recalcula a nota |
+| `ConfirmAsync` | `CACSP.confirmarNota` | `Confirmed` vem do `STATUSNOTA` lido depois; avisos e liberações pendentes |
+| `InvoiceAsync` | `SelecaoDocumentoSP.faturar` | fatura pedidos confirmados numa TOP de destino; a nota nasce sem confirmar |
+| `DeleteAsync` | `CACSP.excluirNotas` | não confirmadas; financeiro e liberações vão junto, o pedido de origem volta a pendente. Permanente |
+| `CancelAsync` | `CACSP.cancelarNota` | confirmadas; a nota vai para a `TGFCAN`. Com NF-e autorizada, o servidor pede o cancelamento na SEFAZ |
+| `DecideReleaseAsync` | `LiberacaoLimitesSP.liberarNegarLimites` | libera ou nega; o usuário 0 (SUP) é recusado (`CORE_E03927`) |
+| `GetSettlementDataAsync` | `BaixaFinanceiroSP.montaDadosBaixa` | leitura: o que a tela de baixa preenche para o título |
+
+Recusa sem erro técnico (numeração manual sem `NUMNOTA`, TOP, estoque, local, personalização) chega como `SankhyaBusinessRuleException`, com a mensagem do Sankhya. A baixa do título ainda não está no pacote: a tela usa um fluxo de conversação que não foi reproduzido.
+
+## Botões de ação
+
+```csharp
+using SankhyaAPI.Client.Actions;
+
+IReadOnlyList<SankhyaActionButton> botoes = await sankhya.Actions.ListAsync("CabecalhoNota", cancellationToken: ct);
+
+SankhyaActionResult r = await sankhya.Actions.ExecuteJavaAsync(412, new SankhyaActionRequest()
+    .With(SankhyaActionParameter.Integer("QTD", 3))
+    .With(SankhyaActionParameter.Date("DATA", hoje))
+    .WithRow(new Dictionary<string, object?> { ["NUNOTA"] = 12345 }), ct);
+
+switch (r.Kind)
+{
+    case SankhyaActionResultKind.Completed or SankhyaActionResultKind.Message: /* r.Message: setMensagemRetorno */ break;
+    case SankhyaActionResultKind.Error: /* r.Message (sem o prefixo "Regra Personalizada"), r.Routine */ break;
+    case SankhyaActionResultKind.Confirmation: /* responda em request.Confirmations[r.Confirmation.Sequence] e execute de novo */ break;
+}
+```
+
+O botão roda pelo código (`IDBTNACAO`): classe e módulo vêm do cadastro. Erro da rotina não lança exceção: volta em `Kind = Error`. `status 2` (`setMensagemRetorno`) é sucesso. A mensagem pode ter HTML e dado de usuário: mostre como texto. Linha com chave existente é lida do banco pelo Java, então mande só a chave. O servidor não confere os parâmetros declarados: o Java recebe o que for enviado.
+
+## Dicionário de dados
+
+```csharp
+SankhyaTableDescription? cab = await sankhya.Dictionary.GetTableAsync("TGFCAB", ct);         // entidades e campos
+IReadOnlyList<SankhyaFieldOption> status = await sankhya.Dictionary.GetOptionsAsync("TGFCAB", "STATUSNOTA", ct);
+IReadOnlyList<SankhyaTableInfo> tabelas = await sankhya.Dictionary.SearchTablesAsync("parceiro", cancellationToken: ct);
+```
+
+`Entities` traz o nome usado no CRUD (`NOMEINSTANCIA`, por exemplo `CabecalhoNota` para a `TGFCAB`). Os tipos ficam em `SankhyaAPI.Client.Dictionary`.
+
+### Consulta com parâmetros
+
+`sankhya.Sql.QueryWithParametersAsync` usa o `ExecQuerySP.execQuery` (o serviço dos componentes de BI), que aceita `?` de verdade e não corta em 5000 linhas. Só `SELECT`/`WITH`; os valores voltam em texto, no formato do serviço.
+
+```csharp
+List<Dictionary<string, string?>> linhas = await sankhya.Sql.QueryWithParametersAsync(
+    "SELECT CODPARC, NOMEPARC FROM TGFPAR WHERE CODCID = ? AND DTCAD >= ? AND CODPARC IN (?)",
+    [SankhyaQueryParameter.Integer(10), SankhyaQueryParameter.Date(new DateOnly(2026, 1, 1)), SankhyaQueryParameter.In([1, 2, 3])],
+    ct);
+```
+
+Erro de SQL vem do servidor com status 1 e o texto no corpo; o pacote o converte em `SankhyaException`.
+
+## Sankhya Flow
+
+```csharp
+using SankhyaAPI.Client.Flow;
+
+SankhyaFlowStart inicio = await sankhya.Flow.StartProcessAsync(11, new Dictionary<string, object?> { ["VALOR"] = 4500.50m }, cancellationToken: ct);
+var tarefa = new SankhyaFlowTask(ProcessId: 11, inicio.ProcessInstanceId, inicio.NextTask!.TaskInstanceId!.Value, TaskElementId: "Abrir");
+
+await sankhya.Flow.AssignTaskAsync(tarefa, cancellationToken: ct);            // "Pegar tarefa" (candidato)
+await sankhya.Flow.SaveTaskFormAsync(tarefa, new Dictionary<string, object?> { ["APROVADO"] = "S" }, ct);
+SankhyaFlowNextTask? proxima = await sankhya.Flow.FinishTaskAsync(tarefa, ct);
+await sankhya.Flow.CancelRequestAsync(inicio.ProcessInstanceId, "Motivo", cancelledBy: 15, ct);
+```
+
+O processo precisa estar publicado. As chamadas vão para o módulo `workflow`. Erro numa tarefa de serviço seguinte desfaz a conclusão.
+
+## Datasets e upload de arquivo
+
+`sankhya.Datasets` grava pelo mecanismo das telas (`DatasetSP.save`/`removeRecord`), para entidades que o CRUD genérico não grava, e envia arquivo para a sessão (`sessionUpload.mge`), que o próximo `save` com `$file.session.key{chave}` grava num campo binário. Upload e save precisam da mesma sessão: use `BeginSessionAsync`. O arquivo fica na sessão até o próximo upload e a resposta não confirma nada; confira o resultado no banco.
+
+```csharp
+using SankhyaAPI.Client.Datasets;
+
+IReadOnlyList<IReadOnlyList<string?>> linhas = await sankhya.Datasets.SaveAsync(new SankhyaDatasetSave(
+    "Gadget", "001", ["NUGDG", "TITULO"],
+    [new SankhyaDatasetRecord(new Dictionary<string, object?> { ["TITULO"] = "Novo" }, PrimaryKey: new Dictionary<string, object?> { ["NUGDG"] = 545 })])
+    { CrudListener = "br.com.sankhya.modelcore.crudlisteners.GadgetCRUDListener" }, ct);
+```
 
 ## Erros
 
