@@ -320,7 +320,7 @@ public class ServicosFakeTests : IDisposable
         var upload = _fake.AllCalls.Single(c => c.RequestMessage!.Path == "/mge/sessionUpload.mge").RequestMessage!;
         Assert.Equal("IMPORTAR_XML_ZIPXMLS", upload.Query!["sessionkey"].Single());
         Assert.Equal("S", upload.Query["fitem"].Single());
-        Assert.Contains("name=arquivo", upload.Body);
+        Assert.Contains("name=\"arquivo\"; filename=\"a.jar\"", upload.Body);
     }
 
     // ---- relatórios ----

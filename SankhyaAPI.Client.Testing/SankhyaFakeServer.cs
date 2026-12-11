@@ -139,6 +139,35 @@ public sealed class SankhyaFakeServer : IDisposable
     }
 
     /// <summary>
+    /// Página de anexo de arquivo (<c>uploadAnexo.mge</c>, aba Anexos da nota e da OS): o passo <c>carregar</c> (GET) e o
+    /// <c>salvar</c> (POST), que o Sankhya responde com HTML em ISO-8859-1. Com <paramref name="error"/>, o <c>salvar</c>
+    /// devolve a mensagem no <c>span.uploadAnexo-error</c>, como a página real.
+    /// </summary>
+    /// <param name="error">Mensagem de recusa (por exemplo "Já existe um anexo com essa descrição."), ou <c>null</c>.</param>
+    public SankhyaFakeServer WithAttachmentUploadPage(string? error = null)
+    {
+        string body = error == null
+                          ? "<html><form action=\"uploadAnexo.mge?acao=salvar&isEdit=false\"></form></html>"
+                          : $"<html><span class=\"uploadAnexo-error\">{System.Net.WebUtility.HtmlEncode(error)}</span></html>";
+        _server.Given(Request.Create().WithPath("/mge/uploadAnexo.mge").UsingAnyMethod())
+               .RespondWith(Response.Create().WithHeader("Content-Type", "text/html;charset=ISO-8859-1").WithBody(body, encoding: Encoding.Latin1));
+        return this;
+    }
+
+    /// <summary>
+    /// Download de um arquivo preparado na sessão (<c>visualizadorArquivos.mge</c>) pela chave.
+    /// </summary>
+    /// <param name="chave">Valor de <c>chaveArquivo</c>.</param>
+    /// <param name="conteudo">Bytes devolvidos.</param>
+    /// <param name="contentType">Media type devolvido.</param>
+    public SankhyaFakeServer WithFileDownload(string chave, byte[] conteudo, string contentType = "application/octet-stream")
+    {
+        _server.Given(Request.Create().WithPath("/mge/visualizadorArquivos.mge").WithParam("chaveArquivo", chave).UsingPost())
+               .RespondWith(Response.Create().WithHeader("Content-Type", contentType).WithBody(conteudo));
+        return this;
+    }
+
+    /// <summary>
     /// Resposta XML com o status e o conteúdo informados, para exercitar combinações de status e mensagem.
     /// </summary>
     /// <param name="serviceName">Nome do serviço a responder.</param>

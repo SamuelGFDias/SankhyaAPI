@@ -27,6 +27,7 @@ Biblioteca .NET para integração com o ERP Sankhya: CRUD de entidades, consulta
 - [Dicionário de dados](#dicionário-de-dados)
 - [Sankhya Flow](#sankhya-flow)
 - [Datasets e upload de arquivo](#datasets-e-upload-de-arquivo)
+- [Anexos](#anexos)
 - [Erros](#erros)
 - [Observabilidade](#observabilidade)
 - [Resiliência](#resiliência)
@@ -639,6 +640,38 @@ IReadOnlyList<IReadOnlyList<string?>> linhas = await sankhya.Datasets.SaveAsync(
     [new SankhyaDatasetRecord(new Dictionary<string, object?> { ["TITULO"] = "Novo" }, PrimaryKey: new Dictionary<string, object?> { ["NUGDG"] = 545 })])
     { CrudListener = "br.com.sankhya.modelcore.crudlisteners.GadgetCRUDListener" }, ct);
 ```
+
+## Anexos
+
+`sankhya.Attachments` anexa arquivo ou link a um registro, lista, baixa e remove, como a tela. O Sankhya tem dois mecanismos e o alvo decide qual é usado:
+
+| Alvo | Onde fica | Telas |
+|---|---|---|
+| `SankhyaAttachmentTarget.Note(nunota)` | aba Anexos (`TSIATA`, `TIPO N`) | Central de Notas, Portais de Vendas/Compras (nota ou pedido) |
+| `SankhyaAttachmentTarget.ServiceOrder(numos)` | aba Anexos (`TSIATA`, `TIPO W`) | Ordem de Serviço |
+| `SankhyaAttachmentTarget.Record(tipo, codigo)` | aba Anexos, outro `TIPO` | outras telas com a aba Anexos |
+| `SankhyaAttachmentTarget.Entity("Entidade", chave...)` | clipe, "Anexos do Sistema" (`TSIANX`) | qualquer tela com o clipe; atalhos `Financial(nufin)`, `NoteItem(nunota, seq)`, `Contract(numcontrato)` |
+
+```csharp
+using SankhyaAPI.Client.Attachments;
+
+var nota = SankhyaAttachmentTarget.Note(pedido);
+byte[] pdf = await File.ReadAllBytesAsync("comprovante.pdf", ct);
+SankhyaAttachment anexo = await sankhya.Attachments.AddFileAsync(nota, "comprovante.pdf", pdf, description: "Comprovante", cancellationToken: ct);
+await sankhya.Attachments.AddLinkAsync(SankhyaAttachmentTarget.Financial(nufin), "https://exemplo/boleto.pdf", "Boleto", ct);
+
+foreach (SankhyaAttachment a in await sankhya.Attachments.ListAsync(nota, ct))
+    Console.WriteLine($"{a.Description}: {a.FileName ?? a.Link}");
+
+await using (SankhyaAttachmentFile arquivo = await sankhya.Attachments.DownloadAsync(anexo, ct))
+    await arquivo.Content.CopyToAsync(destino, ct);
+await sankhya.Attachments.RemoveAsync(anexo, ct);
+```
+
+- O Sankhya **não confere se o registro existe**: um `NUNOTA` inexistente recebe o anexo. Confira antes.
+- Na aba Anexos a descrição é a chave do anexo: obrigatória (sem ela, vai o nome do arquivo), até 50 caracteres e única no registro; repetida dá `SankhyaErrorKind.DuplicateKey`.
+- Nome do arquivo e descrição vão em ISO-8859-1, como o servidor lê; caractere fora dele vira `?`.
+- A chave da entidade vai na ordem da entidade (`ItemNota`: `NUNOTA`, `SEQUENCIA`). Excluir a nota apaga os anexos dela.
 
 ## Erros
 

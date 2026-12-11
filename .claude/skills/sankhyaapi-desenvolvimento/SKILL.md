@@ -17,6 +17,7 @@ Comportamento do servidor Sankhya: [`docs/sankhya-protocolo.md`](../../../docs/s
 | `Repositories/` | `SankhyaRepository<T>` (CRUD, update parcial, `VerifyExistenceOnUpdate`), `SankhyaQuery<T>`, `EntityXml` (envelopes e leitura de `<entities>`) |
 | `Sql/` | `SankhyaSqlClient` (executeQuery, top, paginado), `SankhyaSql` (interpolação com escape) |
 | `Notes/`, `Actions/`, `Dictionary/`, `Flow/`, `Datasets/` | serviços além do CRUD (6.3.0): Central de Notas (`mgecom@CACSP`), botões de ação, dicionário (`TDD*` via executeQuery), Sankhya Flow (`workflow@`), `DatasetSP` e upload. Formatos verificados no repositório sankhya-ai (`docs/api/`) |
+| `Attachments/` | anexos (6.4.0): aba Anexos (`TSIATA`, `uploadAnexo.mge` + `Attach.*`) e clipe (`TSIANX`, `AnexoSistemaSP.*`); multipart em ISO-8859-1 por `Transport/SankhyaMultipart` (protocolo, seção 13) |
 | `Exceptions/` | `SankhyaException` + `SankhyaErrorKind` + `SuggestedHttpStatus`; `SankhyaErrorClassifier` (regras tiradas de respostas reais) |
 | `SankhyaAPI.Client.Generators/` | generator de acessores + analisadores SNK001–SNK010 (netstandard2.0, empacotado em `analyzers/dotnet/cs`) |
 | `SankhyaAPI.Client.Testing/` | `SankhyaFakeServer` (WireMock.Net), `CreateClient`, `SankhyaMapAssert` |

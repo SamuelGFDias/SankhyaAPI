@@ -18,7 +18,7 @@ Pacote .NET (net8.0 e net10.0) que fala com o `service.sbr` do Sankhya: sessão,
 |---|---|
 | Sem o pacote, integração nova | [`references/setup.md`](references/setup.md) e, para cada tabela, [`references/mapeamento.md`](references/mapeamento.md) |
 | Pacote instalado em versão anterior à alvo | [`references/migracao.md`](references/migracao.md): **sempre** leia o CHANGELOG entre as duas versões antes de mudar código |
-| Gravar, consultar, SQL, relatório, nota/pedido, botão de ação, dicionário, Flow | [`references/operacoes.md`](references/operacoes.md) |
+| Gravar, consultar, SQL, relatório, nota/pedido, anexo, botão de ação, dicionário, Flow | [`references/operacoes.md`](references/operacoes.md) |
 | Tratar erro, devolver status HTTP, regra de negócio em trigger | [`references/erros.md`](references/erros.md) |
 | Testar a integração sem Sankhya real | [`references/testes.md`](references/testes.md) |
 
@@ -44,7 +44,7 @@ Nesta skill, prefira o que está nesses arquivos ao que você lembra: a API muda
 - **Valor vindo do usuário** nunca é concatenado em expressão ou SQL: use `Query().Where("... ?", valor)`, `FindAsync(expr, [Parameter...])` ou `SankhyaSql` interpolado. O compilador **não** protege por você: o SNK005 é só aviso e só cobre SQL cru; `Where`/`FindAsync` com texto concatenado compilam sem alerta nenhum. Nome de coluna, tabela e `orderBy` não são escapados: nunca venham do usuário (escolha de uma lista fixa no código). Em `LIKE`, `%` e `_` digitados pelo usuário continuam valendo como curinga.
 - **Um cliente por aplicação**: `AddSankhya` registra singleton. Fora de DI, crie um `SankhyaClient` e descarte com `await using`.
 - **Sessão explícita (`LoginAsync`/`BeginSessionAsync`) é global ao cliente** e serializa todas as operações, de todas as threads. Não use em API web nem em serviço concorrente: deixe o pool do modo `Shared` (ver [`references/operacoes.md`](references/operacoes.md#sessão)).
-- **Namespaces**: o pacote divide os tipos em `SankhyaAPI.Client` (cliente, `AddSankhya`), `.Configuration` (opções, `SessionMode`), `.Mapping` (mapas, atributos, `NullableState<T>`), `.Repositories` (`ISankhyaRepository<T>`, `Parameter`, `SankhyaPage<T>`), `.Sql` (`ISankhyaSql`, `SankhyaSql`, `SankhyaRows<T>`), `.Reports` (`ISankhyaReports`, `ReportParameter`, `SankhyaReportFile`), `.Notes` (`ISankhyaNotes`), `.Actions` (`ISankhyaActions`), `.Dictionary` (`ISankhyaDictionary`), `.Flow` (`ISankhyaFlow`), `.Datasets` (`ISankhyaDatasets`), `.Exceptions`, `.Session` (`BeginSessionAsync`, `SankhyaSessionScope`), `.Diagnostics` e `.Testing` (pacote de testes).
+- **Namespaces**: o pacote divide os tipos em `SankhyaAPI.Client` (cliente, `AddSankhya`), `.Configuration` (opções, `SessionMode`), `.Mapping` (mapas, atributos, `NullableState<T>`), `.Repositories` (`ISankhyaRepository<T>`, `Parameter`, `SankhyaPage<T>`), `.Sql` (`ISankhyaSql`, `SankhyaSql`, `SankhyaRows<T>`), `.Reports` (`ISankhyaReports`, `ReportParameter`, `SankhyaReportFile`), `.Notes` (`ISankhyaNotes`), `.Actions` (`ISankhyaActions`), `.Dictionary` (`ISankhyaDictionary`), `.Flow` (`ISankhyaFlow`), `.Datasets` (`ISankhyaDatasets`), `.Attachments` (`ISankhyaAttachments`, `SankhyaAttachmentTarget`), `.Exceptions`, `.Session` (`BeginSessionAsync`, `SankhyaSessionScope`), `.Diagnostics` e `.Testing` (pacote de testes).
 - **Trate erro por `ex.Kind`**, nunca por texto da mensagem.
 
 ## Armadilhas do Sankhya que o pacote já cobre (e que o usuário precisa saber)
@@ -55,5 +55,6 @@ Nesta skill, prefira o que está nesses arquivos ao que você lembra: a API muda
 - Itens de nota (`ItemNota`/TGFITE) não aceitam inclusão pelo CRUD genérico (limite conhecido). O servidor recusa sem mensagem, e o pacote lança `Unknown` com a explicação. A partir da 6.3.0, grave nota e item por `client.Notes` (serviços da Central de Notas), que aplica as regras da tela.
 - `client.Notes.ConfirmAsync`: o servidor responde sucesso também quando a confirmação fica presa numa liberação de limite. Confira `Confirmed` e `PendingReleases`, nunca só a ausência de exceção.
 - `status="2"` é sucesso com mensagem (6.3.0+): um botão de ação com `setMensagemRetorno` não é erro. Leitura, update e triggers do item funcionam. Gravação recusada sem mensagem costuma ser campo obrigatório no dicionário (`TDDPCO.requerido`) que não foi enviado (ver `references/setup.md`).
+- Anexos (6.4.0+): nota e OS guardam na aba Anexos (`TSIATA`); as demais telas, no clipe (`TSIANX`). Use o alvo certo em `SankhyaAttachmentTarget`, senão o anexo não aparece na tela. O servidor aceita anexo de registro que não existe.
 - `ModifiedSince` exige o parâmetro `LOGTABOPER` habilitado no Sankhya.
 - O servidor não valida tudo: data inválida e opção fora da lista podem ser gravadas. Valide no domínio.
