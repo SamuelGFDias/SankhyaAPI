@@ -21,14 +21,15 @@ internal static partial class EntityXml
         IReadOnlyList<Parameter>? parameters,
         string? orderBy,
         int? page,
-        IEnumerable<XAttribute>? extraAttributes = null)
+        IEnumerable<XAttribute>? extraAttributes = null,
+        bool limited = false)
     {
         var dataSet = new XElement(
             "dataSet",
             new XAttribute("rootEntity", entityName),
             new XAttribute("includePresentationFields", map.UsesPresentationFields ? "S" : "N"),
             new XAttribute("parallelLoader", "false"),
-            new XAttribute("disableRowsLimit", page == null ? "true" : "false"));
+            new XAttribute("disableRowsLimit", page == null && !limited ? "true" : "false"));
 
         if (page != null) dataSet.Add(new XAttribute("offsetPage", page.Value));
         if (!string.IsNullOrWhiteSpace(orderBy)) dataSet.Add(new XAttribute("orderByExpression", orderBy));
@@ -166,7 +167,8 @@ internal static partial class EntityXml
             items.Add((T)entity);
         }
 
-        return (items, entities.Attribute("hasMoreResult")?.Value == "true");
+        // Sem offsetPage, o corte do servidor (500) vem em limitedResultSize, e não em hasMoreResult.
+        return (items, entities.Attribute("hasMoreResult")?.Value == "true" || entities.Attribute("limitedResultSize") != null);
     }
 
     private static void ValidateInsertKeys(EntityMap map, object entity)

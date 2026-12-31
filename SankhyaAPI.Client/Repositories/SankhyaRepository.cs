@@ -348,9 +348,10 @@ internal sealed class SankhyaRepository<T> : ISankhyaRepository<T> where T : cla
         string? orderBy,
         int? page,
         IEnumerable<XAttribute>? attributes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool limited = false)
     {
-        var body = EntityXml.LoadRecords(_map, EntityName, expression, parameters, orderBy, page, attributes).ToList();
+        var body = EntityXml.LoadRecords(_map, EntityName, expression, parameters, orderBy, page, attributes, limited).ToList();
         SankhyaXmlResponse response = await SendAsync(SankhyaServices.LoadRecords, body, idempotent: true, cancellationToken);
         return EntityXml.ReadEntities<T>(_map, response.ResponseBody);
     }

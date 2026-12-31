@@ -51,6 +51,7 @@ Nesta skill, prefira o que está nesses arquivos ao que você lembra: a API muda
 
 - O saveRecord **cria** o registro quando a chave do update não existe (upsert). O pacote confere antes e lança `SankhyaNotFoundException`, pela opção `VerifyExistenceOnUpdate`, que vem ligada.
 - O executeQuery corta em **5000 linhas**. O pacote lança `SankhyaTruncatedResultException`; para mais linhas, use `QueryPagedAsync`.
+- A página do loadRecords é de **50 registros, fixa no Sankhya** (`ToPageAsync`, `FindPageAsync`). Para ler muito, use `StreamAsync` (até 500 por chamada pela chave, 6.5.0+) ou `QueryPagedAsync` (até 5000).
 - O Sankhya recusa duas requisições simultâneas na mesma sessão. O pacote usa um pool de sessões (`MaxSessions`, padrão 4).
 - Itens de nota (`ItemNota`/TGFITE) não aceitam inclusão pelo CRUD genérico (limite conhecido). O servidor recusa sem mensagem, e o pacote lança `Unknown` com a explicação. A partir da 6.3.0, grave nota e item por `client.Notes` (serviços da Central de Notas), que aplica as regras da tela.
 - `client.Notes.ConfirmAsync`: o servidor responde sucesso também quando a confirmação fica presa numa liberação de limite. Confira `Confirmed` e `PendingReleases`, nunca só a ausência de exceção.

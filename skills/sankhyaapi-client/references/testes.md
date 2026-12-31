@@ -70,7 +70,7 @@ public class PedidoServiceTests : IDisposable
 | `WithError(servico, mensagem)` / `WithStatus(servico, status, conteudo)` | erro do Sankhya (status 0, 3...) |
 | `WithQuery(metadataJson, rowsJson, burstLimit = false)` | executeQuery. Cada item do metadado precisa de `name` e `order` (sem `order`, o cliente lança `KeyNotFoundException`); as linhas são arrays na mesma ordem. Ex.: `WithQuery("""[{"name":"CODPARC","order":1,"userType":"I"},{"name":"NOMEPARC","order":2,"userType":"S"}]""", """[[1,"Ana"]]""")`. `burstLimit: true` simula o corte de 5000 linhas |
 | `WithQueryError(mensagem)` / `WithQueryWhen(trechoDoSql, metadataJson, rowsJson)` | executeQuery com erro / resposta só quando o SQL contém o trecho |
-| `WithPage(pagina, temMais, linhas...)` | paginação do loadRecords |
+| `WithPage(pagina, temMais, linhas...)` | paginação do loadRecords: `ToPageAsync`/`FindPageAsync` (casa pelo número da página) e `StreamAsync` (as páginas saem em sequência; não misture leituras simultâneas) |
 | `WithSessionExpiredOnce(servico, linhas...)` / `WithLoginSequence("S1", "S2")` | renovação de sessão (a sequência entrega um id por login, o último se repete) |
 | `WithReport(chave, bytes)` | relatório |
 | `WithDelay(servico, tempo)` / `WithDelay(servico, tempo, linhas...)` | timeout e cancelamento. **Substitui** o que foi registrado antes para o serviço; sem linhas, responde vazio. A chamada só aparece em `Calls` depois que o atraso termina |

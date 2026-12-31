@@ -71,6 +71,69 @@ public class ConsultasFakeTests : IDisposable
         Assert.Equal(3, _fake.Calls(Load).Count);
     }
 
+    private List<string> Corpos() => _fake.Calls(Load).Select(c => c.RequestMessage!.Body!).ToList();
+
+    [Fact]
+    public async Task StreamAsync_le_pela_chave_a_partir_do_ultimo_registro()
+    {
+        _fake.WithPage(0, true, ["1", "A"], ["2", "B"]);
+        _fake.WithPage(1, false, ["3", "C"]);
+
+        await foreach (Usuario _ in Usuarios().Query().Where("this.NOMEUSU LIKE ? OR this.CODUSU = ?", "S%", 7).StreamAsync()) { }
+
+        List<string> corpos = Corpos();
+        Assert.Equal(2, corpos.Count);
+        Assert.All(corpos, c => Assert.Contains("disableRowsLimit=\"false\"", c));
+        Assert.All(corpos, c => Assert.DoesNotContain("offsetPage", c));
+        Assert.All(corpos, c => Assert.Contains("orderByExpression=\"this.CODUSU\"", c));
+        Assert.Contains("<expression>(this.NOMEUSU LIKE ? OR this.CODUSU = ?)</expression>", corpos[0]);
+        Assert.Contains("<expression>((this.NOMEUSU LIKE ? OR this.CODUSU = ?)) AND ((this.CODUSU &gt; ?))</expression>", corpos[1]);
+        Assert.Contains("<parameter type=\"S\">S%</parameter><parameter type=\"I\">7</parameter><parameter type=\"I\">2</parameter>", corpos[1]);
+    }
+
+    [Fact]
+    public async Task StreamAsync_com_chave_composta_respeita_a_direcao_e_completa_a_ordenacao()
+    {
+        _fake.WithPage(0, true, ["500", "1", "2"], ["500", "2", "2"]);
+        _fake.WithPage(1, false, ["499", "1", "2"]);
+
+        var lidos = new List<(long, int)>();
+        await foreach (ItemNota i in _fake.CreateClient().Repository<ItemNota>().Query().OrderByDescending(x => x.NuNota).StreamAsync())
+            lidos.Add((i.NuNota.Value, i.Sequencia.Value));
+
+        Assert.Equal([(500, 1), (500, 2), (499, 1)], lidos);
+        string corpo = Corpos()[1];
+        Assert.Contains("orderByExpression=\"this.NUNOTA DESC, this.SEQUENCIA\"", corpo);
+        Assert.Contains("(1 = 1) AND ((this.NUNOTA &lt; ?) OR (this.NUNOTA = ? AND this.SEQUENCIA &gt; ?))", corpo);
+        Assert.Contains("<parameter type=\"I\">500</parameter><parameter type=\"I\">500</parameter><parameter type=\"I\">2</parameter>", corpo);
+    }
+
+    [Fact]
+    public async Task StreamAsync_ordenado_por_outro_campo_pagina_por_offsetPage()
+    {
+        _fake.WithPage(0, true, ["2", "A"]);
+        _fake.WithPage(1, false, ["1", "B"]);
+
+        var codigos = new List<int>();
+        await foreach (Usuario u in Usuarios().Query().OrderBy(x => x.NomeUsu).StreamAsync()) codigos.Add(u.CodUsu.Value);
+
+        Assert.Equal([2, 1], codigos);
+        Assert.All(Corpos(), c => Assert.Contains("offsetPage=", c));
+    }
+
+    [Fact]
+    public async Task StreamAsync_com_chave_que_se_repete_segue_por_offsetPage_sem_perder_registros()
+    {
+        _fake.WithPage(0, true, ["1", "A"], ["1", "B"]);
+        _fake.WithPage(1, false, ["2", "C"]);
+
+        var nomes = new List<string>();
+        await foreach (Usuario u in Usuarios().Query().StreamAsync()) nomes.Add(u.NomeUsu.Value!);
+
+        Assert.Equal(["A", "B", "C"], nomes);
+        Assert.Contains("offsetPage=\"0\"", Corpos()[1]);
+    }
+
     [Fact]
     public async Task GetAsync_busca_pela_chave_composta()
     {

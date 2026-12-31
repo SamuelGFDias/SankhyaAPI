@@ -405,7 +405,7 @@ await foreach (Produto p in produtos.Query()
                    .OrderBy(x => x.CodProd)
                    .StreamAsync(ct))
 {
-    // um registro por vez; o pacote pede 50 por página
+    // um registro por vez; o pacote busca até 500 por chamada
 }
 
 SankhyaPage<Produto> pagina = await produtos.Query()
@@ -424,11 +424,18 @@ List<Produto> todos = await produtos.Query().ToListAsync(ct);   // tudo em memó
 | `IgnoreCalculatedFields()` | Pede `ignoreCalculatedFields`. O efeito sobre campos calculados não foi constatado na homologação. |
 | `FileBasedPagination()` | Pede `useFileBasedPagination`. O servidor aceita, sem efeito observável na homologação. |
 | `ToListAsync()` | Todos os registros em memória, sem limite. |
-| `ToPageAsync(pagina)` | Uma página de até 50 registros, começando em 0. |
-| `StreamAsync()` | `IAsyncEnumerable<T>` que pede as páginas em sequência até o Sankhya informar que não há mais. |
+| `ToPageAsync(pagina)` | Uma página de até 50 registros, começando em 0. O 50 é fixo no Sankhya: não há como pedir outro tamanho. |
+| `StreamAsync()` | `IAsyncEnumerable<T>` que lê em blocos até o fim: até 500 registros por chamada pela chave, ou 50 por página nos demais casos (abaixo). |
 | `FirstOrDefaultAsync()` | Primeiro registro da primeira página, pela ordenação. `null` se não houver. |
 
-O `StreamAsync` usa uma ordenação estável: informe um `OrderBy` pela chave. O resultado não é um retrato fixo; se os dados mudarem durante a leitura, a paginação pode repetir ou pular registros.
+O `StreamAsync` escolhe sozinho como ler:
+
+- **Pela chave, até 500 por chamada** (6.5.0+): quando a chave do mapa é de números inteiros e não há `OrderBy`, ou ele só usa campos da chave. Cada chamada pede os registros depois do último lido, então incluir ou excluir registros durante a leitura não repete nem pula os outros. Sem `OrderBy`, a ordem é a da chave.
+- **Por página de 50** (`offsetPage`): com `OrderBy` por outro campo, chave de texto ou data, ou modelo sem chave. Use uma ordenação estável; se os dados mudarem durante a leitura, a paginação pode repetir ou pular registros.
+
+O mapa precisa declarar a chave completa da entidade. Com chave incompleta (só `NUNOTA` em `ItemNota`, por exemplo), registros de mesma chave podem ficar de fora.
+
+Para escolher o tamanho da leitura, use `ToListAsync` (tudo de uma vez, na memória) ou `Sql.QueryPagedAsync` (`pageSize` de 1 a 5000).
 
 Os valores do `Where` vão como `<parameter>`, separados da expressão. O comportamento constatado do Sankhya, incluindo `LOGTABOPER` e as entidades ligadas, está em [docs/sankhya-protocolo.md](https://github.com/SamuelGFDias/SankhyaAPI/blob/main/docs/sankhya-protocolo.md).
 

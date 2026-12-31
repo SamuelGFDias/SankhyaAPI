@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.5.0
+
+### Novidades
+
+- **`Query().StreamAsync()` lê até 500 registros por chamada, em vez de 50**, quando a chave do mapa é de números inteiros e a ordenação é pela chave (ou não há `OrderBy`). O Sankhya não deixa escolher o tamanho da página do `offsetPage`; sem ele, corta em 500, e o pacote pede a continuação pela chave (`this.CHAVE > ?`, também com chave composta). Na homologação, 10.081 cidades saem em 21 chamadas, e não em 202. Leituras simultâneas funcionam, e incluir ou excluir registros durante a leitura não repete nem pula os outros.
+
+### Mudanças de comportamento
+
+- ⚠ **`StreamAsync` sem `OrderBy` passa a vir na ordem da chave**, quando ela é de números inteiros. Antes, a ordem era a que o servidor devolvesse.
+- ⚠ **O mapa precisa declarar a chave completa da entidade para o `StreamAsync`.** Quando o pacote vê chave repetida ou vazia, volta sozinho para as páginas de 50, mas uma repetição exatamente na divisa de dois blocos não é percebida.
+- **`SankhyaAPI.Client.Testing`:** `WithPage` atende também a leitura pela chave (sem `offsetPage`): as páginas saem em sequência, uma por chamada. Teste que confere `offsetPage` no corpo de um `StreamAsync` precisa mudar.
+
+### Documentação
+
+- `docs/sankhya-protocolo.md`: tamanho de página do loadRecords, corte de 500 e por que o pacote não usa `parallelLoader="true"`.
+
 ## 6.4.0
 
 ### Novidades
