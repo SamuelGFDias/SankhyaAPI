@@ -61,7 +61,7 @@ List<Produto> ativos = await produtos.Query()
     .OrderBy(x => x.CodProd)                              // coluna do mapa (sem texto livre)
     .ToListAsync();                                       // tudo em memória: cuidado com volume
 
-await foreach (Produto p in produtos.Query().OrderBy(x => x.CodProd).StreamAsync())   // paginado, 50 por chamada
+await foreach (Produto p in produtos.Query().OrderBy(x => x.CodProd).StreamAsync())   // em blocos: até 500 por chamada pela chave (6.5.0+)
 { ... }
 
 SankhyaPage<Produto> pagina = await produtos.Query().ToPageAsync(0);   // Items, Page, HasMoreResult; página começa em 0, até 50 registros (fixo)
@@ -75,6 +75,12 @@ Também há `FindAsync(expr)`, `FindAsync(expr, [Parameter.Texto(..), Parameter.
 Texto concatenado no `Where` ou no `FindAsync` compila sem aviso e chega ao servidor sem escape: o `?` é a única proteção. Bool vai como `S`/`N`.
 
 **O loadRecords não tem limite de linhas**: `FindAsync("1 = 1")` numa tabela grande traz tudo. Para volume, use `StreamAsync`.
+
+Tamanho da leitura:
+- `ToPageAsync`/`FindPageAsync`: 50 por página, **fixo no Sankhya**. O número passado é o da página, não a quantidade.
+- `StreamAsync` (6.5.0+): até 500 por chamada quando a chave do mapa é de inteiros e não há `OrderBy` ou ele só usa campos da chave. Com outra ordenação, chave de texto/data ou sem chave, 50 por página; aí, use ordenação estável.
+- O mapa precisa ter a chave **completa** da entidade; com chave incompleta, o `StreamAsync` pode deixar registros de fora.
+- Para escolher o tamanho: `sql.QueryPagedAsync` (`pageSize` de 1 a 5000).
 
 ## SQL cru (`ISankhyaSql`, executeQuery)
 

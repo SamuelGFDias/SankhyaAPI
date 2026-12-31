@@ -20,7 +20,8 @@ A referência está em [`docs/sankhya-protocolo.md`](../../../docs/sankhya-proto
 - Erro decide-se pelo `status` (`3` = sessão inválida), não pela presença de mensagem.
 - Sem `outputType=json`, o executeQuery com erro responde em XML.
 - O executeQuery corta em 5000 linhas (`burstLimit`). O `maxRows` só reduz e, com ele, o `burstLimit` não é marcado.
-- O loadRecords sem paginação traz tudo, sem limite: cuidado com memória.
+- O loadRecords com `disableRowsLimit="true"` traz tudo, sem limite: cuidado com memória. Com `offsetPage`, são 50 por página (fixo); sem `offsetPage` e com `disableRowsLimit="false"`, corta em 500 (`limitedResultSize`).
+- **Não use `parallelLoader="true"`**: duas leituras ao mesmo tempo travam uma delas até o timeout, e repetir uma chamada pula registros.
 - As colunas do loadRecords se mapeiam pela `<metadata>`, porque os campos de apresentação vêm no fim.
 - O servidor lê o corpo XML como UTF-8, qualquer que seja o charset declarado.
 - `ORDER BY` dentro de subconsulta é recusado pelo SQL Server.

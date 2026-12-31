@@ -1,6 +1,6 @@
 # Protocolo do Sankhya: referência constatada
 
-O que o servidor do Sankhya (`service.sbr`) faz de fato, constatado contra a homologação entre 2026-11-07 e 2026-11-08 e conferido com a documentação oficial onde ela existe. **Consulte este arquivo antes de pesquisar na web.** Quando algo novo for descoberto, acrescente aqui com a data e como foi verificado.
+O que o servidor do Sankhya (`service.sbr`) faz de fato, constatado contra a homologação entre 2026-11-07 e 2026-11-08 (tamanho de página em 2026-12-31, noutra homologação) e conferido com a documentação oficial onde ela existe. **Consulte este arquivo antes de pesquisar na web.** Quando algo novo for descoberto, acrescente aqui com a data e como foi verificado.
 
 Legenda da coluna "Fonte":
 - **H**: sondado na homologação com `scripts/sondar-sankhya.sh` ou por teste real;
@@ -67,7 +67,8 @@ Envelope XML:
 | A resposta traz `<entities total="N">`, com `<metadata><fields><field name="..."/>` e `<entity><f0>...</f0><f1>...</f1></entity>`. `fN` é o índice na `<metadata>` | H |
 | Com `includePresentationFields="S"`, campos de apresentação são **acrescentados no fim** (por exemplo `GrupoUsuario_NOMEGRUPO`). Mapeie as colunas pelo nome da `<metadata>`, nunca pela posição dos campos pedidos | H |
 | `disableRowsLimit="true"` traz **tudo, sem limite**: 47.269 linhas em `Campo` (TDDCAM) e 10.077 em `Cidade` (TSICID). Cuidado com memória | H/T |
-| Paginação: `disableRowsLimit="false"` + `offsetPage="N"` (começa em 0) traz **50 por página**. A resposta traz `hasMoreResult="true"`, `offsetPage` e `offset` (= N×50). Não há atributo de tamanho de página | H/T/D |
+| Paginação: `disableRowsLimit="false"` + `offsetPage="N"` (começa em 0) traz **50 por página**. A resposta traz `hasMoreResult="true"`, `offsetPage` e `offset` (= N×50). O 50 é fixo: ver 4.1 | H/T/D |
+| Sem `offsetPage` e com `disableRowsLimit="false"`: corta em **500** e marca `limitedResultSize="500"` em `<entities>` (sem `hasMoreResult`). Exatamente 500 registros também vêm marcados | H/T |
 | A paginação passa do registro 5000 (página 100 ou mais) sem problema | H/T |
 | Uma página depois do fim vem vazia, com `hasMoreResult` falso | T |
 | `orderByExpression` ordena, separado do `<criteria>`. Aceita `DESC`. Não está documentado oficialmente | T |
@@ -80,6 +81,23 @@ Envelope XML:
 | `modifiedSince="2026-01-01T00:00:00"`: **erro** `status="0"`, `tsErrorCode="CORE_E07537"`, "Necessario habilitar o parametro 'LOGTABOPER'.", em qualquer data e entidade. Exige o parâmetro `LOGTABOPER` habilitado no Sankhya (não habilitado na homologação) | H/T |
 | `ignoreCalculatedFields="true"`: sem mudança pedindo campos normais. O efeito sobre campos calculados não foi constatado | H/T |
 | **Entidades ligadas:** `<entity path="UnidadeFederativa"><field name="UF"/></entity>` junto com `<entity path="">`. A coluna vem na `<metadata>` como `UnidadeFederativa_UF`, depois dos campos de `path=""`. O caminho é o nome da instância ligada (`TDDLIG`, `TIPLIGACAO='I'`; as de Cidade são Parceiro, UnidadeFederativa, Regiao, AliquotaISS...). `tryJoinedFields="true"` não muda nada. Caminho inexistente dá `CORE_E03405` ("Relacionamento: 'Foo' não encontrado em: 'Cidade'"); campo inexistente ou com ponto (`UnidadeFederativa.UF` em `path=""`) dá `CORE_E04064` ("Descritor do campo ... inválido"). Valores podem vir com espaços à direita | H |
+
+### 4.1 Tamanho de página e leitura de volume
+
+Sondado em 2026-12-31, só com leitura.
+
+| Fato | Fonte |
+|---|---|
+| **Nenhum atributo de tamanho de página foi encontrado.** 361 nomes (`pageSize`, `rowsPerPage`, `limit`, `maxRows`, `tamanhoPagina`...) com valor 51 são ignorados sem erro, como atributo do `dataSet`, elemento, parâmetro da URL e em JSON; a página continua de 50. São tentativas: não provam que não exista outro nome | H |
+| **Continuação pela chave:** `disableRowsLimit="false"` sem `offsetPage`, ordenado pela chave, com `this.CHAVE > ?` no critério, até a resposta vir sem `limitedResultSize`. 10.081 cidades em 21 chamadas, sem repetir nem pular, também com duas leituras simultâneas e com chave composta. É o que o `StreamAsync` faz | H/T |
+| `parallelLoader="true"` muda a página: a primeira resposta traz 150 registros e um `pagerID`; as seguintes, pedidas com `pagerID` e `pageNumber`, sem `offsetPage`, trazem 300, até vir uma sem `pagerID`. 51.480 linhas de `Campo` em 173 chamadas | H |
+| Com `parallelLoader="true"`, `hasMoreResult` vem `false` mesmo havendo mais, e `offsetPage` é ignorado (repete os mesmos 150). `pagerID` junto com `offsetPage` não respondeu em 12 s | H |
+
+**Por que o pacote não usa `parallelLoader="true"`** (H):
+
+- **Duas leituras ao mesmo tempo travam:** a que começou antes para de responder até o timeout do cliente, mesmo em sessões e entidades diferentes. Só foi testado com um usuário.
+- **O `pageNumber` é ignorado:** cada chamada consome o próximo bloco. Repetir uma chamada que falhou pula registros sem aviso.
+- **O `pagerID` expira:** depois de 5,5 minutos parado, a chamada falha com "Erro interno (NPE)".
 
 ## 5. executeQuery (`DbExplorerSP.executeQuery`)
 

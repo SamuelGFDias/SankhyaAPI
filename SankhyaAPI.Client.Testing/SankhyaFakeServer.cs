@@ -25,6 +25,8 @@ public sealed class SankhyaFakeServer : IDisposable
     public const string SessionId = "FAKESESSION123";
 
     private readonly WireMockServer _server = WireMockServer.Start();
+    private readonly Dictionary<int, (bool TemMais, string Entidades)> _paginas = [];
+    private int _proximaPagina;
 
     /// <summary>URL base do servidor fake, já com o sufixo <c>/mge</c>.</summary>
     public string BaseUrl => _server.Url + "/mge";
@@ -302,6 +304,11 @@ public sealed class SankhyaFakeServer : IDisposable
     /// <summary>
     /// Resposta de uma página do loadRecords (casa pelo <c>offsetPage</c> do pedido).
     /// </summary>
+    /// <remarks>
+    /// Atende também o <c>StreamAsync</c> que lê pela chave, sem <c>offsetPage</c>: as páginas saem em sequência, uma
+    /// por chamada, e a leitura recomeça da página 0 depois de uma com <paramref name="temMais"/> falso. Nesse caso,
+    /// não misture leituras simultâneas.
+    /// </remarks>
     /// <param name="pagina">Número da página (<c>offsetPage</c>) que esta resposta atende.</param>
     /// <param name="temMais"><c>true</c> para sinalizar que existem mais páginas (<c>hasMoreResult</c>).</param>
     /// <param name="linhas">Uma matriz de valores por entidade retornada na página.</param>
@@ -312,7 +319,23 @@ public sealed class SankhyaFakeServer : IDisposable
                              .WithBody(new WireMock.Matchers.WildcardMatcher($"*offsetPage=\"{pagina}\"*")))
                .RespondWith(Response.Create().WithHeader("Content-Type", "text/xml; charset=ISO-8859-1")
                                     .WithBody(Xml("CRUDServiceProvider.loadRecords", $"<responseBody>{entities}</responseBody>"), encoding: Encoding.Latin1));
+
+        _paginas[pagina] = (temMais, Entidades(linhas).Replace("<entities ", temMais ? $"<entities limitedResultSize=\"{linhas.Length}\" " : "<entities "));
+        _server.Given(Request.Create().WithPath(ServicePath).WithParam("serviceName", "CRUDServiceProvider.loadRecords").UsingPost()
+                             .WithBody((string? corpo) => corpo != null && corpo.Contains("disableRowsLimit=\"false\"") && !corpo.Contains("offsetPage=")))
+               .RespondWith(Response.Create().WithHeader("Content-Type", "text/xml; charset=ISO-8859-1")
+                                    .WithBody(_ => Xml("CRUDServiceProvider.loadRecords", $"<responseBody>{ProximaPagina()}</responseBody>"), encoding: Encoding.Latin1));
         return this;
+    }
+
+    private string ProximaPagina()
+    {
+        lock (_paginas)
+        {
+            if (!_paginas.TryGetValue(_proximaPagina, out (bool TemMais, string Entidades) pagina)) pagina = (false, Entidades([]));
+            _proximaPagina = pagina.TemMais ? _proximaPagina + 1 : 0;
+            return pagina.Entidades;
+        }
     }
 
     /// <summary>
